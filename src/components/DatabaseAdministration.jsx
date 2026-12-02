@@ -1,7 +1,10 @@
+import {LoadingRows} from './WorkspaceLoading.jsx';
+import {isAdminRoleDesignation} from './designations.js';
 import GmailSetup from './GmailSetup.jsx';
+import RequestSlaSettings from './RequestSlaSettings.jsx';
 import AdminDeleteDialog from './AdminDeleteDialog.jsx';
 import OrganizationManagement from './OrganizationManagement.jsx';
-import React,{useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {portalRoles,canSetPortalRole} from './portalRoles.js';
 import {Button} from './UI.jsx';
 import {api} from './SystemEmailWorkspace.jsx';
@@ -12,16 +15,51 @@ import Icon from './Icon.jsx';
 import '../workflow-editor.css';
 import '../organization-setup.css';
 
-const empty={employeeId:'',name:'',email:'',role:'User',branchId:'',departmentId:'',designationId:'',active:true,mock:true};
+const accountFilters={search:'',role:'',branchId:'',departmentId:''};
+const accountPageSize=10;
 
-export default function DatabaseAdministration({users,catalog,write,onRefresh,notify,role}){
- const [form,setForm]=useState(empty);
+export default function DatabaseAdministration({users,catalog,write,onRefresh,notify,role,currentUserId,onViewSlaReport}){
+ const [section,setSection]=useState('users');
+ const [opened,setOpened]=useState([]);
+ const canManageOrganization=['Admin','Super Admin'].includes(role);
+ const sections=[
+  {id:'users',label:'User accounts',icon:'users'},
+  ...(canManageOrganization?[{id:'organization',label:'Branches, departments & designations',icon:'branch'}]:[]),
+  {id:'mailing',label:'Mailing groups',icon:'mail'},
+  ...(canManageOrganization?[{id:'sla',label:'SLA Settings',icon:'clock'}]:[]),
+  ...(role==='Super Admin'?[{id:'gmail',label:'Gmail setup',icon:'settings'}]:[]),
+ ];
+ const openSection=id=>{setSection(id);setOpened(current=>current.includes(id)?current:[...current,id]);};
+ const activeSection=sections.some(item=>item.id===section)?section:'users';
+ const handleTabKey=event=>{
+  const index=sections.findIndex(item=>item.id===activeSection);
+  const next={ArrowLeft:(index+sections.length-1)%sections.length,ArrowRight:(index+1)%sections.length,Home:0,End:sections.length-1}[event.key];
+  if(next===undefined||busy)return;
+  event.preventDefault();
+  openSection(sections[next].id);
+  event.currentTarget.children[next]?.focus();
+ };
+ const [form,setForm]=useState(null);
+ const editName=useRef(null);
+ useEffect(()=>{if(form?.id)editName.current?.focus();},[form?.id]);
  const [deleteTarget,setDeleteTarget]=useState(null);
  const [group,setGroup]=useState({name:'',email:''});
- const [activation,setActivation]=useState('');
  const [membership,setMembership]=useState(null);
- const [userSearch,setUserSearch]=useState('');
+ const [filters,setFilters]=useState(accountFilters),[accountQuery,setAccountQuery]=useState(accountFilters);
+ const [accountPage,setAccountPage]=useState(1),[accounts,setAccounts]=useState(null),[accountsError,setAccountsError]=useState('');
+ const [accountRevision,setAccountRevision]=useState(0);
  const [busy,setBusy]=useState(false);
+ useEffect(()=>{
+  if(activeSection!=='users')return;
+  const controller=new AbortController();
+  const params=new URLSearchParams(Object.entries(accountQuery).filter(([,value])=>value));
+  params.set('page',String(accountPage));params.set('pageSize',String(accountPageSize));
+  setAccounts(null);setAccountsError('');
+  api('/users?'+params,{signal:controller.signal})
+   .then(result=>{if(!controller.signal.aborted)setAccounts(result);})
+   .catch(error=>{if(!controller.signal.aborted)setAccountsError(error.message);});
+  return()=>controller.abort();
+ },[activeSection,accountQuery,accountPage,accountRevision]);
  const update=(key,value)=>setForm(current=>({...current,[key]:value}));
  const save=async work=>{
   setBusy(true);
@@ -31,53 +69,71 @@ export default function DatabaseAdministration({users,catalog,write,onRefresh,no
  const saveUser=event=>{
   event.preventDefault();
   return save(async()=>{
-   const {id,version,employeeId,name,email,role,branchId,departmentId,designationId,active}=form;
-   const body={name,email,role,branchId,departmentId,designationId:designationId||null};
-   const result=id?await write('/users/'+id,'PATCH',{...body,version,active}):await write('/users','POST',{...body,employeeId,mock:Boolean(catalog.mockLoginEnabled)&&form.mock!==false});
-   setActivation(result?.activationToken||'');if(result?.mock)notify('Mock user created. Sign in with its employee ID and password 1234.');
-   setForm(empty);
+   const {id,version,name,email,role,branchId,departmentId,designationId,active}=form;
+   await write('/users/'+id,'PATCH',{name,email,role,branchId,departmentId,designationId:designationId||null,version,active});
+   setForm(null);setAccountRevision(value=>value+1);
   });
  };
- const findUser=async event=>{
-  event.preventDefault();setBusy(true);
-  try{const result=await api('/users?search='+encodeURIComponent(userSearch.trim())+'&pageSize=100');const found=result.items.find(user=>user.employeeId.toLowerCase()===userSearch.trim().toLowerCase());if(!found)throw new Error('No registered UIDMS employee has this system ID.');setForm({...found,role:found.baseRole||found.role,originalRole:found.baseRole||found.role});setActivation('');notify('Employee loaded. Choose a role and save.');}
-  catch(error){notify(error.message);}finally{setBusy(false);}
- };
+ const applyFilters=next=>{setAccountPage(1);setAccountQuery({...next,search:next.search.trim()});};
  return <section className="panel directory-panel organization-setup-panel">
-  <h2>Organization setup</h2>
-  {role==='Super Admin'&&<GmailSetup write={write}/>}
-  {['Admin','Super Admin'].includes(role)&&<OrganizationManagement write={write} onRefresh={onRefresh} notify={notify}/>}
-  <form className="admin-user-form" onSubmit={findUser}>
-   <h3>Find an employee to change their role</h3><label>System ID<input value={userSearch} maxLength={40} autoComplete="off" required placeholder="Enter the employee system ID" onChange={event=>setUserSearch(event.target.value)}/></label><Button type="submit" disabled={busy}>Find employee</Button>
-  </form>
-  <form className="admin-user-form" onSubmit={saveUser}>
-   <h3>{form.id?'Edit user':'Create user'}</h3>{!form.id&&catalog.mockLoginEnabled&&<label><input type="checkbox" checked={form.mock!==false} onChange={event=>update('mock',event.target.checked)}/>Mock account (password 1234, local development only)</label>}
-   <div className="transfer-field-grid">
-    <label>Employee ID<input value={form.employeeId} disabled={Boolean(form.id)} required onChange={event=>update('employeeId',event.target.value)}/></label>
-    <label>Full name<input value={form.name} required onChange={event=>update('name',event.target.value)}/></label>
-    <label>Work email (optional)<input type="email" value={form.email||''} onChange={event=>update('email',event.target.value)}/></label>
-    <label>Role<select value={form.role} onChange={event=>update('role',event.target.value)}>{portalRoles.filter(value=>canSetPortalRole(role,form.originalRole,value)).map(role=><option key={role}>{role}</option>)}</select></label>
-    {['branch','department','designation'].map(kind=><label key={kind}>{kind[0].toUpperCase()+kind.slice(1)}<select required={kind!=='designation'} value={form[kind+'Id']||''} onChange={event=>update(kind+'Id',event.target.value)}><option value="">Select {kind}</option>{catalog.organizations.filter(row=>row.Kind===kind).map(row=><option key={row.Id} value={row.Id}>{row.Name}</option>)}</select></label>)}
-    {form.id&&<label><input type="checkbox" checked={form.active} onChange={event=>update('active',event.target.checked)}/>Active account</label>}
-   </div>
-   <div className="detail-actions"><Button disabled={busy} type="submit">Save user</Button>{form.id&&<><Button type="button" variant="subtle" onClick={()=>setDeleteTarget({kind:'user',id:form.id})}>Delete user</Button><Button type="button" variant="subtle" onClick={()=>setForm(empty)}>Cancel</Button></>}</div>
-   {activation&&<p role="status">One-time activation token <code>{activation}</code></p>}
-  </form>
-  <div className="admin-user-list">{users.map(user=><div key={user.id} className="admin-user-row"><span>{user.name} · {user.employeeId} · {user.role}</span><Button type="button" variant="subtle" onClick={()=>{setForm({...user,role:user.baseRole||user.role,originalRole:user.baseRole||user.role});setActivation('');}}>Edit</Button><Button type="button" variant="subtle" onClick={()=>setDeleteTarget({kind:'user',id:user.id})}>Delete</Button></div>)}</div>
-  <form className="admin-user-form" onSubmit={event=>{event.preventDefault();save(async()=>{await write('/mailing-groups','POST',group);setGroup({name:'',email:''});});}}>
-   <h3>Mailing groups</h3><ul>{catalog.mailingGroups.map(row=><li key={row.Id}>{row.Name} · {row.Email} {['Admin','Super Admin'].includes(role)&&<Button type="button" variant="subtle" onClick={async()=>{try{const {userIds}=await api('/admin/mailing-groups/'+row.Id+'/members');setMembership({group:row,userIds});}catch(error){notify(error.message);}}}>Edit members</Button>}</li>)}</ul><div className="transfer-field-grid"><label>Name<input required value={group.name} onChange={event=>setGroup({...group,name:event.target.value})}/></label><label>Group email<input type="email" required value={group.email} onChange={event=>setGroup({...group,email:event.target.value})}/></label></div><Button type="submit" disabled={busy}>Add group</Button>
+  <h2>Admin settings</h2>
+  <div className="admin-settings-buttons" role="tablist" aria-label="Admin settings sections" onKeyDown={handleTabKey}>
+   {sections.map(item=><button key={item.id} id={`admin-tab-${item.id}`} type="button" className="admin-settings-button" role="tab" aria-selected={activeSection===item.id} aria-controls={`admin-panel-${item.id}`} tabIndex={activeSection===item.id?0:-1} disabled={busy} onClick={()=>openSection(item.id)}><Icon name={item.icon} size={18}/><span>{item.label}</span></button>)}
+  </div>
+  {role==='Super Admin'&&<div id="admin-panel-gmail" role="tabpanel" aria-labelledby="admin-tab-gmail" className="admin-settings-section" hidden={activeSection!=='gmail'}>{opened.includes('gmail')&&<GmailSetup write={write}/>}</div>}
+  {canManageOrganization&&<div id="admin-panel-organization" role="tabpanel" aria-labelledby="admin-tab-organization" className="admin-settings-section" hidden={activeSection!=='organization'}>{opened.includes('organization')&&<OrganizationManagement write={write} onRefresh={onRefresh} notify={notify}/>}</div>}
+  {canManageOrganization&&<div id="admin-panel-sla" role="tabpanel" aria-labelledby="admin-tab-sla" className="admin-settings-section" hidden={activeSection!=='sla'}>{opened.includes('sla')&&<RequestSlaSettings types={catalog.requestTypes} write={write} onRefresh={onRefresh} onViewReport={onViewSlaReport}/>}</div>}
+  <div id="admin-panel-users" role="tabpanel" aria-labelledby="admin-tab-users" className="admin-settings-section" hidden={activeSection!=='users'}>
+   <section className="admin-account-directory">
+    <header><h3>Enrolled user accounts</h3><p>Employees appear here after signing in and completing enrollment.</p></header>
+    <form className="admin-account-filters" onSubmit={event=>{event.preventDefault();applyFilters(filters);}}>
+     <label>Search<input type="search" maxLength={100} value={filters.search} placeholder="Name or System ID" onChange={event=>setFilters({...filters,search:event.target.value})}/></label>
+     <label>Role<select value={filters.role} onChange={event=>setFilters({...filters,role:event.target.value})}><option value="">All roles</option>{portalRoles.map(item=><option key={item}>{item}</option>)}</select></label>
+     {['branch','department'].map(kind=><label key={kind}>{kind==='branch'?'Branch':'Department'}<select value={filters[kind+'Id']} onChange={event=>setFilters({...filters,[kind+'Id']:event.target.value})}><option value="">All {kind==='branch'?'branches':'departments'}</option>{catalog.organizations.filter(row=>row.Kind===kind).map(row=><option key={row.Id} value={row.Id}>{row.Name}</option>)}</select></label>)}
+     <div className="admin-account-actions"><Button type="submit">Search</Button><Button type="button" variant="subtle" onClick={()=>{setFilters(accountFilters);applyFilters(accountFilters);}}>Reset</Button></div>
+    </form>
+    {accountsError?<p role="alert">{accountsError} <Button type="button" variant="subtle" onClick={()=>setAccountRevision(value=>value+1)}>Retry</Button></p>:!accounts?<LoadingRows count={3} label="Loading enrolled users"/>:accounts.items.length?<>
+     <ul className="admin-account-list">{accounts.items.map(user=><li key={user.id}>
+      <div><strong>{user.name}</strong><small>{[user.employeeId,user.branch,user.department].filter(Boolean).join(' / ')}</small></div>
+      <span className="admin-account-role">{user.baseRole||user.role}{!user.active?' (Inactive)':''}</span>
+      <div className="admin-account-actions">
+       <Button type="button" variant="subtle" disabled={busy||user.id===currentUserId} onClick={()=>setForm({...user,role:user.baseRole||user.role,originalRole:user.baseRole||user.role})}>Edit</Button>
+       <Button type="button" variant="subtle" disabled={busy||user.id===currentUserId} onClick={()=>setDeleteTarget({kind:'user',id:user.id})}>Delete</Button>
+      </div>
+     </li>)}</ul>
+     <nav className="queue-pagination admin-account-pagination" aria-label="User account pages"><span>{accounts.total} accounts</span><div className="admin-account-actions"><Button type="button" variant="subtle" disabled={accountPage===1} onClick={()=>setAccountPage(value=>value-1)}>Previous</Button><span>Page {accountPage} of {Math.ceil(accounts.total/accountPageSize)}</span><Button type="button" variant="subtle" disabled={accountPage*accountPageSize>=accounts.total} onClick={()=>setAccountPage(value=>value+1)}>Next</Button></div></nav>
+    </>:<p role="status">No matching user accounts.</p>}
+   </section>
+   {form&&<form className="admin-user-form" onSubmit={saveUser}>
+    <h3>Edit user</h3>
+    <div className="transfer-field-grid">
+     <label>System ID<input value={form.employeeId} readOnly/></label>
+     <label>Full name<input ref={editName} value={form.name} required onChange={event=>update('name',event.target.value)}/></label>
+     <label>Work email (optional)<input type="email" value={form.email||''} onChange={event=>update('email',event.target.value)}/></label>
+     <label>Role<select value={form.role} onChange={event=>update('role',event.target.value)}>{portalRoles.filter(value=>canSetPortalRole(role,form.originalRole,value)).map(item=><option key={item}>{item}</option>)}</select></label>
+     {['branch','department','designation'].map(kind=><label key={kind}>{kind[0].toUpperCase()+kind.slice(1)}<select required={kind!=='designation'} value={form[kind+'Id']||''} onChange={event=>update(kind+'Id',event.target.value)}><option value="">Select {kind}</option>{catalog.organizations.filter(row=>row.Kind===kind&&(kind!=='designation'||!isAdminRoleDesignation(row.Name))).map(row=><option key={row.Id} value={row.Id}>{row.Name}</option>)}</select></label>)}
+     <label><input type="checkbox" checked={form.active} onChange={event=>update('active',event.target.checked)}/>Active account</label>
+    </div>
+    <div className="detail-actions"><Button disabled={busy} type="submit">Save user</Button><Button type="button" variant="subtle" onClick={()=>setForm(null)}>Cancel</Button></div>
+   </form>}
+  </div>
+  <div id="admin-panel-mailing" role="tabpanel" aria-labelledby="admin-tab-mailing" className="admin-settings-section" hidden={activeSection!=='mailing'}>
+  <form className="admin-user-form admin-mailing-form" onSubmit={event=>{event.preventDefault();save(async()=>{await write('/mailing-groups','POST',group);setGroup({name:'',email:''});});}}>
+   <h3>Mailing groups</h3>{catalog.mailingGroups.length>0&&<ul className="admin-mailing-group-list">{catalog.mailingGroups.map(row=><li key={row.Id}>{row.Name} · {row.Email} {['Admin','Super Admin'].includes(role)&&<Button type="button" variant="subtle" onClick={async()=>{try{const {userIds}=await api('/admin/mailing-groups/'+row.Id+'/members');setMembership({group:row,userIds});}catch(error){notify(error.message);}}}>Edit members</Button>}</li>)}</ul>}<div className="admin-mailing-fields"><label>Name<input required value={group.name} onChange={event=>setGroup({...group,name:event.target.value})}/></label><label>Group email<input type="email" required value={group.email} onChange={event=>setGroup({...group,email:event.target.value})}/></label><Button type="submit" disabled={busy}>Add group</Button></div>
   </form>
   {membership&&<form className="admin-user-form" onSubmit={event=>{event.preventDefault();save(async()=>{await write('/admin/mailing-groups/'+membership.group.Id+'/members','PUT',{userIds:membership.userIds});setMembership(null);});}}>
    <h3>Members of {membership.group.Name}</h3><div className="admin-mailing-members">{users.filter(user=>user.active).map(user=><label key={user.id}><input type="checkbox" checked={membership.userIds.includes(user.id)} onChange={event=>setMembership(current=>({...current,userIds:event.target.checked?[...current.userIds,user.id]:current.userIds.filter(id=>id!==user.id)}))}/>{user.name} · {user.employeeId}</label>)}</div><div className="detail-actions"><Button type="submit" disabled={busy}>Save members</Button><Button type="button" variant="subtle" onClick={()=>setMembership(null)}>Cancel</Button></div>
   </form>}
- {deleteTarget&&<AdminDeleteDialog {...deleteTarget} write={write} onClose={()=>setDeleteTarget(null)} onDeleted={async()=>{setDeleteTarget(null);setForm(empty);notify("User deleted. Selected requests updated and audit history retained.");await onRefresh();}}/>}
+  </div>
+ {deleteTarget&&<AdminDeleteDialog {...deleteTarget} write={write} onClose={()=>setDeleteTarget(null)} onDeleted={async()=>{setDeleteTarget(null);setForm(null);setAccountPage(1);setAccountRevision(value=>value+1);notify("User deleted. Selected requests updated and audit history retained.");await onRefresh();}}/>}
  </section>;
 }
 
 export function DatabaseWorkflows({catalog,write,onRefresh,notify,role,onBack}){
- const [code,setCode]=useState('');
+ const [selection,setSelection]=useState('');
  const currentTypes=currentWorkflowTypes(catalog),olderTypes=olderWorkflowTypes(catalog);
- const type=[...currentTypes,...olderTypes].find(row=>row.Code===code);
+ const type=[...currentTypes,...olderTypes].find(row=>(row.CardKey||row.Code)===selection);
+ const code=type?.Code||'';
  const [draft,setDraft]=useState({roles:[],original:[],dirty:false});
  const [applyToOpenRequests,setApplyToOpenRequests]=useState(true);
  const [busy,setBusy]=useState(false);
@@ -87,7 +143,7 @@ export function DatabaseWorkflows({catalog,write,onRefresh,notify,role,onBack}){
  const saved=configuredWorkflowRoles(catalog,code).join('|');
  React.useEffect(()=>{if(!draft.dirty){const roles=configuredWorkflowRoles(catalog,code);setDraft({roles,original:roles,dirty:false});}},[code,saved,draft.dirty]);
  const editable=['Admin','Super Admin'].includes(role)&&!busy;
- const chooseType=next=>{const roles=configuredWorkflowRoles(catalog,next);setCode(next);setDraft({roles,original:roles,dirty:false});setError('');setAssignmentIssues([]);};
+ const chooseType=row=>{const key=row.CardKey||row.Code;if(key===selection)return;setSelection(key);if(row.Code===code)return;const roles=configuredWorkflowRoles(catalog,row.Code);setDraft({roles,original:roles,dirty:false});setError('');setAssignmentIssues([]);};
  const change=roles=>{setDraft(current=>({...current,roles,dirty:true}));setError('');setAssignmentIssues([]);};
  const move=(index,offset)=>{const roles=[...draft.roles];[roles[index],roles[index+offset]]=[roles[index+offset],roles[index]];change(roles);};
  const journey=['Submitted',...(code==='movement'?['Employee review']:[]),...draft.roles,'Processing','Completed'];
@@ -103,16 +159,31 @@ export function DatabaseWorkflows({catalog,write,onRefresh,notify,role,onBack}){
     setBusy(false);onBack?.();
    }catch(error){setError(error.message);setAssignmentIssues(Array.isArray(error.details?.assignments)?error.details.assignments:[]);}finally{setBusy(false);}
   }}>
-   <div className="workflow-editor-toolbar"><label htmlFor="workflow-request-type">Request type<select id="workflow-request-type" value={code} required disabled={busy} onChange={event=>chooseType(event.target.value)}><option value="">Select a request type</option>{currentTypes.map(row=><option key={row.Code} value={row.Code}>{row.Name}</option>)}{type&&!currentTypes.some(row=>row.Code===code)&&<option value={code}>{type.Name} (older requests)</option>}</select></label>{type&&<span className={`workflow-editor-status${draft.dirty?' is-dirty':''}`} role="status"><i/>{draft.dirty?'Unsaved changes':'Saved workflow'}</span>}{olderTypes.length>0&&<details className="workflow-editor-older"><summary>Older request workflows</summary><div>{olderTypes.map(row=><button type="button" disabled={busy} key={row.Code} onClick={()=>chooseType(row.Code)}>{row.Name}<small>{row.ExistingRequests} existing requests</small></button>)}</div></details>}</div>
+   <div className="workflow-editor-toolbar">
+    <div className="workflow-editor-toolbar-heading">
+     <h3 id="workflow-request-types">Request type</h3>
+     {type&&<span className={`workflow-editor-status${draft.dirty?' is-dirty':''}`} role="status"><i/>{draft.dirty?'Unsaved changes':'Saved workflow'}</span>}
+    </div>
+    <div className="workflow-editor-types" role="group" aria-labelledby="workflow-request-types">
+     {currentTypes.map(row=><button type="button" className="workflow-type-card" key={row.CardKey||row.Code} aria-pressed={selection===(row.CardKey||row.Code)} disabled={busy} onClick={()=>chooseType(row)}><Icon name="branch" size={15}/><span>{row.Name}</span></button>)}
+    </div>
+    {olderTypes.length>0&&<details className="workflow-editor-older">
+     <summary>Older request workflows{type&&!currentTypes.some(row=>row.Code===code)&&` ? ${type.Name}`}</summary>
+     <div className="workflow-editor-types">
+      {olderTypes.map(row=><button type="button" className="workflow-type-card" key={row.CardKey||row.Code} aria-pressed={selection===(row.CardKey||row.Code)} disabled={busy} onClick={()=>chooseType(row)}><Icon name="clock" size={15}/><span>{row.Name}<small>{row.ExistingRequests} existing requests</small></span></button>)}
+     </div>
+    </details>}
+   </div>
    {type?<div className="workflow-editor-grid">
     <section className="workflow-editor-steps" aria-labelledby="workflow-steps-title">
-     <div className="workflow-editor-section-heading"><div><h3 id="workflow-steps-title">Approval steps <span>{draft.roles.length}</span></h3><p>Choose reviewers and arrange their order.</p></div><Button type="button" variant="subtle" icon="plus" disabled={!editable||draft.roles.length===choices.length} onClick={()=>change([...draft.roles,choices.find(choice=>!draft.roles.includes(choice))])}>Add approval</Button></div>
+     <div className="workflow-editor-section-heading"><div><h3 id="workflow-steps-title">Approval steps <span>{draft.roles.length}</span></h3><p>Choose up to 10 approval steps. Roles can repeat.</p></div><Button type="button" variant="subtle" icon="plus" disabled={!editable||draft.roles.length>=10} onClick={()=>change([...draft.roles,(choices.find(choice=>!draft.roles.includes(choice))||choices[0])])}>Add approval</Button></div>
      <ol className="workflow-editor-roles">{draft.roles.map((item,index)=><li key={index}>
       <span className="workflow-editor-step-number" aria-hidden="true">{String(index+1).padStart(2,'0')}</span>
-      <label><span className="workflow-editor-field-label">Approval {index+1}</span><select aria-label={`Approval ${index+1} role`} value={item} disabled={!editable} onChange={event=>change(draft.roles.map((value,i)=>i===index?event.target.value:value))}>{choices.filter(choice=>choice===item||!draft.roles.includes(choice)).map(choice=><option key={choice}>{choice}</option>)}</select></label>
+      <label><span className="workflow-editor-field-label">Approval {index+1}</span><select aria-label={`Approval ${index+1} role`} value={item} disabled={!editable} onChange={event=>change(draft.roles.map((value,i)=>i===index?event.target.value:value))}>{choices.map(choice=><option key={choice}>{choice}</option>)}</select></label>
       <div className="workflow-editor-step-actions"><button type="button" disabled={!editable||index===0} aria-label={`Move approval ${index+1} up`} title="Move up" onClick={()=>move(index,-1)}><Icon name="chevron" size={16} className="workflow-editor-up"/></button><button type="button" disabled={!editable||index===draft.roles.length-1} aria-label={`Move approval ${index+1} down`} title="Move down" onClick={()=>move(index,1)}><Icon name="chevron" size={16} className="workflow-editor-down"/></button><button type="button" className="workflow-editor-remove" disabled={!editable} aria-label={`Remove approval ${index+1}`} title="Remove approval" onClick={()=>change(draft.roles.filter((_,i)=>i!==index))}><Icon name="trash" size={16}/></button></div>
      </li>)}</ol>
      {!draft.roles.length&&<div className="workflow-editor-no-steps" role="status"><Icon name="users" size={26}/><strong>No approval steps yet</strong><p>Add at least one reviewer to save this workflow.</p></div>}
+     {code==='reset'&&<p className="workflow-editor-scope-note"><Icon name="info" size={15}/>This approval workflow applies to both self-service and AD resets for others.</p>}
      <p className="workflow-editor-scope-note"><Icon name="branch" size={15}/>Manager routes to the relevant branch manager or department head.</p>
     </section>
     <aside className="workflow-editor-summary" aria-label="Workflow preview and application settings">

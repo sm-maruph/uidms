@@ -1,6 +1,6 @@
 .app-shell .content-shell:has(.requests-paginated-page) {
   position:fixed;
-  inset:0 0 0 248px;
+  inset:0 0 0 var(--workspace-sidebar-width,248px);
   margin-left:0;
   height:100dvh;
   min-height:0;
@@ -46,6 +46,6 @@
   box-sizing:border-box;
 }
 .requests-paginated-page>.queue-pagination {margin-top:auto;background:var(--surface)}
-@media(max-width:1150px){.app-shell .content-shell:has(.requests-paginated-page){left:220px}}
+@media(max-width:1150px){.app-shell .content-shell:has(.requests-paginated-page){left:var(--workspace-sidebar-width,248px)}}
 @media(max-width:900px){.app-shell .content-shell:has(.requests-paginated-page){left:0}}
 @media(max-height:600px){.requests-paginated-page>.directory-intro{display:none}}

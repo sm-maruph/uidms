@@ -12,7 +12,7 @@
 @media(prefers-reduced-motion:reduce){.request-centre .system-access-card{transition:none}.request-centre .system-access-card:hover{transform:none}}
 
 /* Keep the service catalogue within the viewport, with compact request cards. */
-.app-shell .request-centre-shell{position:fixed;inset:0 0 0 248px;display:flex;flex-direction:column;width:auto;height:100dvh;min-height:0;margin-left:0;overflow:hidden}
+.app-shell .request-centre-shell{position:fixed;inset:0 0 0 var(--workspace-sidebar-width,248px);display:flex;flex-direction:column;width:auto;height:100dvh;min-height:0;margin-left:0;overflow:hidden}
 .app-shell .request-centre-shell .page-content{display:flex;flex:1;min-height:0;padding:56px 24px 8px;overflow:visible}
 .request-centre-shell .request-centre{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;width:100%;max-width:1440px}
 .request-centre-shell .page-footer{min-height:25px;padding:5px 24px;font-size:9px}
@@ -53,7 +53,7 @@
 .request-centre .rc-steps p{font-size:10px;line-height:1.5;margin-top:4px}
 .request-centre .rc-guide-note{padding:12px 16px}
 .request-centre .rc-footer{flex:none;margin-top:10px;padding:9px 0 0;font-size:9px}
-@media(max-width:1150px){.app-shell .request-centre-shell{left:220px}.request-centre .rc-layout{grid-template-columns:1fr}.request-centre .rc-guide{display:none}}
+@media(max-width:1150px){.app-shell .request-centre-shell{left:var(--workspace-sidebar-width,248px)}.request-centre .rc-layout{grid-template-columns:1fr}.request-centre .rc-guide{display:none}}
 @media(max-width:900px){.app-shell .request-centre-shell{left:0}}
 @media(max-height:780px){.request-centre .rc-hero{padding:13px 20px}.request-centre .rc-hero-art{height:65px;width:65px}.request-centre .rc-hero-tags{display:none}.request-centre .system-access-card-copy small{display:none}.request-centre .rc-guide-heading>p:last-child,.request-centre .rc-guide-heading>span{display:none}.request-centre .rc-guide-note{padding:10px 14px}.request-centre .rc-hero h1{font-size:24px}}
 @media(max-width:620px){.app-shell .request-centre-shell .page-content{padding:54px 12px 6px}.request-centre .rc-hero{padding:13px 16px}.request-centre .rc-hero h1{font-size:22px}.request-centre .rc-hero>div>p:not(.rc-eyebrow){font-size:11px;line-height:1.5}.request-centre .rc-hero-tags,.request-centre .rc-hero-art{display:none}.request-centre .rc-layout{margin-top:10px}.request-centre .rc-catalog-heading{flex-direction:row;align-items:center}.request-centre .rc-catalog-heading h2{font-size:15px}.request-centre .rc-catalog-heading p{display:none}.request-centre .rc-search{width:48%;height:32px;padding:0 8px}.request-centre .rc-search input{font-size:11px}.request-centre .rc-filters{gap:3px;margin:8px 0;padding-bottom:8px}.request-centre .rc-filters button{font-size:9px;padding:6px}.request-centre .system-access-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.request-centre .system-access-card{grid-template-columns:25px minmax(0,1fr);gap:7px;padding:8px}.request-centre .system-access-card-mark{width:25px;height:25px}.request-centre .system-access-card-copy strong{font-size:10px}.request-centre .system-access-card-copy small,.request-centre .system-access-card-arrow{display:none}.request-centre .rc-footer{margin-top:7px;padding-top:7px;font-size:8px}.request-centre .rc-footer>span:last-child{display:none}.request-centre-shell .page-footer{display:none}}

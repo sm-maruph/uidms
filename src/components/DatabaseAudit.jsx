@@ -1,20 +1,22 @@
+import {LoadingRows,PageLoading} from './WorkspaceLoading.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {api} from './SystemEmailWorkspace.jsx';
 import {useSqlRefresh} from './useSqlRefresh.js';
 import Icon from './Icon.jsx';
-import {auditTime,auditLabel,auditTone,eventDescription,endReasonLabel,sessionDuration,appendAuditEvents} from './sessionAudit.js';
+import {auditTime,auditLabel,auditTone,eventDescription,endReasonLabel,sessionDuration,appendAuditEvents,todayAuditFilters} from './sessionAudit.js';
 import '../database-audit.css';
 
-const emptyFilters={search:'',from:'',to:'',category:'all'};
 export default function DatabaseAudit(){
- const [filters,setFilters]=useState(emptyFilters),[query,setQuery]=useState(emptyFilters),[page,setPage]=useState(1);
+ const [filters,setFilters]=useState(()=>todayAuditFilters()),[query,setQuery]=useState(filters),[page,setPage]=useState(1);
  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[selected,setSelected]=useState(null);
  const load=async signal=>{const params=new URLSearchParams({page:String(page),pageSize:'20',...Object.fromEntries(Object.entries(query).filter(([,value])=>value))});const result=await api('/audit?'+params,{signal});if(!signal?.aborted){setData(result);setError('');setLoading(false);}};
  useEffect(()=>{const controller=new AbortController();setLoading(true);load(controller.signal).catch(err=>{if(!controller.signal.aborted){setError(err.message);setLoading(false);}});return()=>controller.abort();},[page,query]);
- useSqlRefresh(true,load,err=>setError(err.message),10000,JSON.stringify({page,query}));
+ const today=todayAuditFilters().from;
+ useSqlRefresh(page===1&&query.from===today&&query.to===today,load,err=>setError(err.message),60000,query);
  const update=(field,value)=>setFilters(current=>({...current,[field]:value}));
  const pages=Math.max(1,Math.ceil((data?.total||0)/20));
+ if(loading&&!data)return <PageLoading page="Audit trail"/>;
  return <section className="panel database-audit" aria-labelledby="database-audit-title">
   <header className="da-heading"><span className="da-heading-icon"><Icon name="clock" size={25}/></span><div><p className="eyebrow">SECURITY & ACCOUNTABILITY</p><h1 id="database-audit-title">Audit trail</h1><p>Review user sessions, IP addresses and recorded activity.</p></div><button className="button button-subtle" type="button" disabled={loading} onClick={()=>{setLoading(true);load().catch(err=>setError(err.message)).finally(()=>setLoading(false));}}>Refresh</button></header>
   <div className="da-statistics"><div><span><Icon name="grid" size={17}/>Recorded events</span><strong>{data?.total??'—'}</strong></div><div><span><Icon name="key" size={17}/>Sign-ins</span><strong>{data?.stats?.signIns??'—'}</strong></div><div><span><Icon name="users" size={17}/>People</span><strong>{data?.stats?.people??'—'}</strong></div></div>
@@ -22,10 +24,10 @@ export default function DatabaseAudit(){
    <label className="da-search">Search<div><Icon name="search" size={16}/><input aria-label="Search audit activity" value={filters.search} maxLength={100} placeholder="Name, employee ID, IP or ticket" onChange={event=>update('search',event.target.value)}/></div></label>
    <label>Activity<select value={filters.category} onChange={event=>update('category',event.target.value)}>{[['all','All activity'],['auth','Sign-in / sign-out'],['requests','Requests'],['approvals','Recommendations'],['queries','Queries'],['configuration','Configuration'],['navigation','Page views']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
    <label>From (Dhaka)<input aria-label="Audit start date" type="date" value={filters.from} onChange={event=>update('from',event.target.value)}/></label><label>To (Dhaka)<input aria-label="Audit end date" type="date" value={filters.to} min={filters.from||undefined} onChange={event=>update('to',event.target.value)}/></label>
-   <button type="submit" className="button button-primary">Apply</button><button type="button" className="button button-subtle" onClick={()=>{setFilters(emptyFilters);setQuery({...emptyFilters});setPage(1);}}>Clear</button>
+   <button type="submit" className="button button-primary">Apply</button><button type="button" className="button button-subtle" onClick={()=>{const defaults=todayAuditFilters();setFilters(defaults);setQuery(defaults);setPage(1);}}>Reset to today</button>
   </form>
   {error&&<p className="da-error" role="alert">{error}</p>}
-  <div className="da-table-wrap" aria-busy={loading}><table className="da-table"><thead><tr><th>Time · Dhaka</th><th>Activity</th><th>Actor</th><th>IP address</th><th>Session</th></tr></thead><tbody>{data?.items.map(row=><tr key={row.Id}><td className="da-time">{auditTime(row.CreatedAt)}</td><td><div className="da-activity"><span className={`da-event-icon ${auditTone(row.Event)}`}><Icon name={row.Event.startsWith('auth.')?'key':row.Event==='page.viewed'?'eye':'clock'} size={16}/></span><div><strong>{auditLabel(row.Event)}</strong><small title={String(eventDescription(row))}>{eventDescription(row)}</small></div></div></td><td><strong>{row.Name||'System'}</strong><small>{row.EmployeeId||'System activity'}</small></td><td className="da-ip">{row.Ip||'Not recorded'}</td><td><button className="button button-subtle da-view" type="button" aria-label={`View activity for ${row.Name||'System'} at ${auditTime(row.CreatedAt)}`} onClick={()=>setSelected(row)}><Icon name="eye" size={15}/>View</button></td></tr>)}</tbody></table>{!data?.items.length&&<div className="da-empty"><Icon name={loading?'clock':'search'} size={28}/><strong>{loading?'Loading activity…':'No matching activity'}</strong><p>{loading?'Reading the audit records.':'Change your filters to see more records.'}</p></div>}</div>
+  <div className="da-table-wrap" aria-busy={loading}>{loading?<LoadingRows label="Loading audit activity"/>:<table className="da-table"><thead><tr><th>Time · Dhaka</th><th>Activity</th><th>Actor</th><th>IP address</th><th>Session</th></tr></thead><tbody>{data?.items.map(row=><tr key={row.Id}><td className="da-time">{auditTime(row.CreatedAt)}</td><td><div className="da-activity"><span className={`da-event-icon ${auditTone(row.Event)}`}><Icon name={row.Event.startsWith('auth.')?'key':row.Event==='page.viewed'?'eye':'clock'} size={16}/></span><div><strong>{auditLabel(row.Event)}</strong><small title={String(eventDescription(row))}>{eventDescription(row)}</small></div></div></td><td><strong>{row.Name||'System'}</strong><small>{row.EmployeeId||'System activity'}</small></td><td className="da-ip">{row.Ip||'Not recorded'}</td><td><button className="button button-subtle da-view" type="button" aria-label={`View activity for ${row.Name||'System'} at ${auditTime(row.CreatedAt)}`} onClick={()=>setSelected(row)}><Icon name="eye" size={15}/>View</button></td></tr>)}</tbody></table>}{!loading&&!error&&!data?.items.length&&<div className="da-empty"><Icon name={loading?'clock':'search'} size={28}/><strong>{loading?'Loading activity…':'No matching activity'}</strong><p>{loading?'Reading the audit records.':'Change your filters to see more records.'}</p></div>}</div>
   <footer className="da-footer"><span>{data?.total?`${(page-1)*20+1}–${Math.min(page*20,data.total)}`:'0'} of <strong>{data?.total||0}</strong> events <small>· Times in Asia/Dhaka</small></span><nav aria-label="Audit pages"><button type="button" className="button button-subtle" disabled={page===1||loading} onClick={()=>setPage(value=>value-1)}>Previous</button><span>Page {page} of {pages}</span><button type="button" className="button button-subtle" disabled={page>=pages||loading} onClick={()=>setPage(value=>value+1)}>Next</button></nav></footer>
   {selected&&<AuditSessionModal entry={selected} onClose={()=>setSelected(null)}/>}
  </section>;

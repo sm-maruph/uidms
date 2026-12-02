@@ -94,3 +94,5 @@
 .system-email-panel [role=alert],.system-email-workspace [role=alert]{color:var(--danger,#b33);overflow-wrap:anywhere}
 .email-draft-card p{margin:0;overflow-wrap:anywhere}.email-draft-card fieldset{border:0;padding:0}
 @media print{.system-email-panel,.email-draft-card{display:none!important}}
+.app-shell .email-templates-shell>.page-content{padding-top:60px;min-width:0}
+@media(max-width:620px){.app-shell .email-templates-shell>.page-content{padding-top:56px}}

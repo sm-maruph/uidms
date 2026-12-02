@@ -1,3 +1,12 @@
+import ReportCharts from './components/ReportCharts.jsx';
+import SystemAccessExport from './components/SystemAccessExport.jsx';
+import {isAdminRoleDesignation} from './components/designations.js';
+import NoticeWorkspace,{NoticeBadge,NoticeLoading} from './components/NoticeWorkspace.jsx';
+import {formatReportSummary,formatTicketSla} from './components/reportMetrics.js';
+import uidmsLogo from './uidms-logo.png';
+import bankLogo from './images-removebg-preview.png';
+import {initialWorkspaceConnection,beginWorkspaceRetry,workspaceConnectionFailed} from './components/workspaceReconnect.js';
+import {LoadingRows,OverviewLoading,PageLoading,SessionLoading} from './components/WorkspaceLoading.jsx';
 import {ticketActionMessage} from './components/ticketActionMessage.js';
 import TransferAccessReview from './components/TransferAccessReview.jsx';
 import NotificationCenter from './components/NotificationCenter.jsx';
@@ -35,7 +44,8 @@ import HrClearanceFields from './components/HrClearanceFields.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from './components/Icon.jsx';
 import Sidebar from './components/Sidebar.jsx';
-import MyAccess from './components/MyAccess.jsx';
+import MyAccess, {assignedAccessSystems} from './components/MyAccess.jsx';
+import {accessInventory} from './components/profileEditing.js';
 import RequestFulfilment from './components/RequestFulfilment.jsx';
 import SqlCredentialDelivery from './components/SqlCredentialDelivery.jsx';
 import DatabaseAdministration,{DatabaseAudit,DatabaseWorkflows} from './components/DatabaseAdministration.jsx';
@@ -91,9 +101,9 @@ import './upgrade-access.css';
 
 const roles = portalRoles;
 const canManageTemplates=(role,profile)=>hasPortalRole(profile||{role},'IT')||canManageUsers(role);
-const pagePaths={'Overview':'/','My requests':'/requests','My access':'/my-access','Create a request':'/create-request','Approvals':'/approvals','Reports':'/reports','User directory':'/users','Audit trail':'/audit-trail','Acting appointments':'/acting-appointments','Approver assignments':'/admin/approvers','Workflow studio':'/admin/workflows','Admin settings':'/admin/settings','System Email Templates':'/admin/system-email-templates','Joiners & transfers':'/joiners','Branch / Department change':'/request-types/branch-department-change'};
+const pagePaths={'Overview':'/','Notices':'/notices','My requests':'/requests','My access':'/my-access','Create a request':'/create-request','Approvals':'/approvals','Reports':'/reports','User directory':'/users','Audit trail':'/audit-trail','Acting appointments':'/acting-appointments','Approver assignments':'/admin/approvers','Workflow studio':'/admin/workflows','Admin settings':'/admin/settings','System Email Templates':'/admin/system-email-templates','Joiners & transfers':'/joiners','Branch / Department change':'/request-types/branch-department-change'};
 const routeFromPath=pathname=>{const path=pathname.replace(/\/+$/,'')||'/';if(path==='/changes')return {page:'My requests',requestId:null};const requestMatch=path.match(/^\/requests\/(.+)$/);if(requestMatch)return {page:'My requests',requestId:decodeURIComponent(requestMatch[1])};const page=Object.entries(pagePaths).find(([,route])=>route===path)?.[0]||'Overview';return {page,requestId:null};};
-const navFor = (role,profile) => {
+const navFor = (role,profile,canManageNotices=false) => {
   const base = ['Overview','My requests','Create a request'];
   base.splice(2, 0, 'My access');
   if (approvalRoles.includes(role)||profile?.canApproveRequests) base.push('Approvals');
@@ -104,6 +114,7 @@ const navFor = (role,profile) => {
   if(canManageUsers(role))base.push('Audit trail');
   if (canManageTemplates(role,profile)) base.push('System Email Templates');
   if (canManageUsers(role)) base.push('Workflow studio','Admin settings');
+  if(canManageNotices)base.push('Notices');
   if (role === 'HR') base.push('Joiners & transfers');
   return base;
 };
@@ -129,7 +140,7 @@ function ProfileDetails({profile,onClose,onTemplates}) {
 function DeactivationSummary({details,type}) { return <section className="transfer-summary"><div className="transfer-summary-heading"><h3>{type} details</h3></div><div className="transfer-summary-grid">{[['Employee',details.name],['Employee ID',details.employeeId],['System ID',details.userId],['Department',details.department],['Branch',details.branch]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value||'—'}</strong></div>)}</div>{type==='Employee ID deactivation'&&<p className="request-flow-note">Deactivate the employee identity and all associated system access.</p>}{type==='System ID deactivation'&&<p className="request-flow-note">Only the listed system IDs are requested for deactivation. Other access remains active.</p>}{type!=='Employee ID deactivation'&&<ul>{(details.systems||[]).map(system=><li key={system}>{system}</li>)}</ul>}</section>; }
 function UpgradeSummary({details,requester}) {const systems=details.systems||[];return <section className="transfer-summary"><div className="transfer-summary-heading"><h3>System access and role change request</h3></div><div className="upgrade-summary-table"><table><thead><tr><th>System</th><th>Current role</th><th>Requested role</th></tr></thead><tbody>{systems.map(system=>{const current=details.currentAccess?.[system]||[];const hasCurrent=current.length>0||(details.currentEnabledSystems||[]).includes(system)||(details.currentOtherAccess||[]).includes(system);return <tr key={system}><td>{system}</td><td>{current.join(', ')||(hasCurrent?'Access enabled':'No access')}</td><td>{details.roles?.[system]||'Access request'}</td></tr>;})}</tbody></table></div><p>Requested by {requester}.</p></section>;}
 const formatDhakaTimestamp = value => value ? new Intl.DateTimeFormat('en-BD',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'}).format(new Date(value)) : 'Timestamp unavailable';
-function TicketDetail({ticket,role,profile,users,onBack,onAction,focusReply=false,onEdit,onDelete,onAdminDelete,delivery,onContinueChange,queryMode,sqlWrite}) {
+function TicketDetail({ticket,role,profile,users,onBack,onAction,focusReply=false,onEdit,onDelete,onAdminDelete,delivery,onContinueChange,onConversationRead,onConversationReply,sqlWrite,detailError,onRetryDetails}) {
 
  const [hrChecks,setHrChecks]=useState(()=>(ticket.hrClearance?.checks||[]).map(normalizeHrCheck));
  useEffect(()=>setHrChecks((ticket.hrClearance?.checks||[]).map(normalizeHrCheck)),[ticket.id,ticket.hrClearance]);
@@ -148,17 +159,25 @@ function TicketDetail({ticket,role,profile,users,onBack,onAction,focusReply=fals
  const currentFlowRole=ticket.assignedRole||(ticket.state==='Query'?ticket.queryReturnRole:null);
  const approvalForStep=step=>{const event=approvalEventFor(step);if(event)return `${event.status} by ${event.by} - ${formatDhakaTimestamp(event.at)}${event.remark?` - ${event.remark}`:''}`;return currentFlowRole&&normalizeStage(currentFlowRole)===normalizeStage(step)?ticket.step:'Upcoming approval step';};
  const sequence=[{title:'Request submitted',actor:ticket.name,role:'Requester',at:ticket.createdAt,message:ticket.justification},...(ticket.approvalHistory||[]).map(item=>({title:approvalHistoryLabel(ticket,item),actor:item.by,role:item.role||item.stage,at:item.at,message:item.remark})),...(ticket.queryHistory||[]).flatMap(item=>[{title:'Query raised',actor:item.by,role:item.role,at:item.at,message:`To ${(item.targetNames||[]).join(', ')}: ${item.message}`},...(item.responses||[]).map(response=>({title:'Query response',actor:response.responseBy,role:users.find(user=>user.employeeId===response.employeeId)?.role||'User',at:response.responseAt,message:response.response}))]),...(ticket.fulfilmentHistory||[]).map(item=>({title:item.status,actor:item.by,role:item.role,at:item.at,message:item.status==='Fulfilled'?'IDs provided; request completed and ticket closed.':'Processing email marked sent.'})),...(ticket.hrClearanceHistory||[]).map(item=>({title:'HR clearance updated',actor:item.by,role:item.role,at:item.at,message:item.checks.map((check,index)=>`${ticket.newUserDetails?.people?.[index]?.name||'Employee'}: Police clearance - ${check.police}; Reference check - ${check.reference}${check.recommendation?`; Recommendation - ${check.recommendation}`:''}`).join(' | ')})),...(ticket.remarks||[]).map(item=>({title:'Remark',actor:item.by,role:item.role,at:item.at,message:item.message}))].filter(item=>item.at).sort((a,b)=>new Date(b.at)-new Date(a.at));
+ const canManageRequest=!isChangeRequest(ticket)&&canEditRequest(ticket,profile);
+ const canEditForm=canManageRequest&&ticket.egpDetails?.mode!=='on-behalf';
  return <section className="detail-layout">
   <div className="panel detail-main">
    <div className="ticket-detail-toolbar"><button className="back-link" onClick={onBack}>Back to requests</button></div>
-   <div className="detail-heading"><div><p className="eyebrow">TICKET - {ticket.id}</p><h1>{ticket.action==='System ID creation (self-request)'?'New ID creation (self request)':ticket.action==='ID upgrade'?'ID Role Upgrade':requestTypeLabel(ticket.action)}</h1><p className="ticket-heading-systems" title={requestTitle(ticket,false).split(' - ').slice(1).join(' - ')}>{requestTitle(ticket,false).split(' - ').slice(1).join(' - ')||ticket.system}</p><p>{ticket.name} - {ticket.branch} - submitted {ticket.date}</p></div><div className="ticket-heading-notifications"><Status>{requestStatusLabel(ticket)}</Status><TicketQueryBubble key={ticket.id} mode={queryMode} autoOpen={focusReply} ticket={ticket} profile={profile} users={users} onReply={message=>onAction('Responded',{message})}/></div></div>
+   <div className="detail-heading"><div><p className="eyebrow">TICKET - {ticket.id}</p><h1>{ticket.action==='System ID creation (self-request)'?'New ID creation (self request)':ticket.action==='ID upgrade'?'ID Role Upgrade':requestTypeLabel(ticket.action)}</h1><p className="ticket-heading-systems" title={requestTitle(ticket,false).split(' - ').slice(1).join(' - ')}>{requestTitle(ticket,false).split(' - ').slice(1).join(' - ')||ticket.system}</p><p>{ticket.name} - {ticket.branch} - submitted {ticket.date}</p></div><Status>{requestStatusLabel(ticket)}</Status><TicketQueryBubble key={ticket.id} autoOpen={focusReply} ticket={ticket} profile={profile} onRead={onConversationRead} onReply={(index,message)=>onConversationReply(ticket,message,index)}/></div>
 
    <div id="ticket-approval-workflow"><ApprovalWorkflow ticket={ticket} flow={flow} users={users}/></div>
    {isChangeRequest(ticket)&&ticket.transferChange?.stage==='employee'&&<section className="request-flow-note"><span>A branch or department change was initiated for {ticket.transferChange.employee.name}. {ticket.transferChange.employee.employeeId===profile.employeeId?'Review your current access and continue the request.':'Waiting for the employee to review and continue.'}</span>{ticket.transferChange.employee.employeeId===profile.employeeId&&<Button onClick={()=>onContinueChange(ticket)}>Continue</Button>}</section>}
-   <div className="ticket-request-actions"><RequestDocumentActions ticket={ticket} profile={profile}/><Button variant={showDetails?'primary':'subtle'} icon="idCard" aria-expanded={showDetails} aria-controls="ticket-form-details" onClick={()=>{setShowDetails(true);scrollToSection('ticket-form-details');}}>Request details</Button>{canReview&&<div className="ticket-review-action-row"><button type="button" className="button review-reject" onClick={()=>setReviewDialog('reject')}><Icon name="close" size={17}/>Reject</button><button type="button" className="button review-query" onClick={()=>setReviewDialog('query')}>Have query?</button><button type="button" className="button review-approve" disabled={ticket.typeCode==='movement'&&ticket.assignedRole==='IT'&&!ticket.transferAccess?.itReview} title={ticket.typeCode==='movement'&&ticket.assignedRole==='IT'&&!ticket.transferAccess?.itReview?'Save the IT access review first':undefined} onClick={()=>setReviewDialog('approve')}><Icon name="check" size={17}/>{decisionLabel}</button></div>}{!isChangeRequest(ticket)&&canEditRequest(ticket,profile)&&<><Button variant="subtle" icon="edit" onClick={()=>onEdit(ticket)}>Edit request</Button><button type="button" className="button ticket-delete-request" onClick={()=>setConfirmDelete(true)}><Icon name="trash" size={17}/>Delete request</button></>}{onAdminDelete&&<button type="button" className="button button-subtle" onClick={onAdminDelete}>Delete with dependencies</button>}</div>
+   <div className="ticket-request-actions">
+    <div className="ticket-main-actions">
+     {canManageRequest&&<button type="button" className="button ticket-delete-request" onClick={()=>setConfirmDelete(true)}><Icon name="trash" size={17}/>Delete request</button>}
+     {canEditForm&&<Button variant="subtle" icon="edit" onClick={()=>onEdit(ticket)}>Edit request</Button>}
+     <Button type="button" className="button button-subtle ticket-details-toggle" icon="idCard" aria-expanded={showDetails} aria-controls="ticket-form-details" onClick={()=>setShowDetails(open=>!open)}>{showDetails?'Close request details':'See request details'}</Button>
+    </div>
+    <RequestDocumentActions ticket={ticket} profile={profile}/>{canReview&&<div className="ticket-review-action-row"><button type="button" className="button review-reject" onClick={()=>setReviewDialog('reject')}><Icon name="close" size={17}/>Reject</button><button type="button" className="button review-query" onClick={()=>setReviewDialog('query')}>Have query?</button><button type="button" className="button review-approve" disabled={ticket.typeCode==='movement'&&ticket.assignedRole==='IT'&&!ticket.transferAccess?.itReview} title={ticket.typeCode==='movement'&&ticket.assignedRole==='IT'&&!ticket.transferAccess?.itReview?'Save the IT access review first':undefined} onClick={()=>setReviewDialog('approve')}><Icon name="check" size={17}/>{decisionLabel}</button></div>}{onAdminDelete&&<button type="button" className="button button-subtle" onClick={onAdminDelete}>Delete with dependencies</button>}</div>
    {ticket.typeCode==='movement'&&canReview&&ticket.assignedRole==='IT'&&hasPortalRole(profile,'IT')&&<TransferAccessReview key={`${ticket.sqlId}:${ticket.version}`} ticket={ticket} mode="it" onSave={details=>onAction('Transfer access reviewed',details)}/>}
    <div className="detail-facts"><div><small>SYSTEM</small><strong>{ticket.system}</strong></div><div><small>REQUESTED ROLE</small><strong>{ticket.role}</strong></div><div><small>CURRENT OWNER</small><strong>{requestStageLabel(ticket)}</strong></div></div>
-   <div onTransitionEnd={event=>{if(showDetails&&event.target===event.currentTarget&&event.propertyName==='grid-template-rows')scrollToSection('ticket-form-details');}} id="ticket-form-details" className={`ticket-form-reveal ${showDetails?'is-open':''}`} aria-hidden={!showDetails} inert={showDetails?undefined:''}><div className="ticket-form-reveal-inner"><div className="ticket-form-workflow-link"><Button variant="subtle" icon="arrowUp" onClick={()=>{setShowDetails(false);scrollToSection('ticket-approval-workflow');}}>View approval flow</Button></div>{isChangeRequest(ticket)?<><TransferChangeSummary ticket={ticket}/>{ticket.transferDetails&&<BranchTransferFields value={ticket.transferDetails} onChange={()=>{}} mode="self" profile={ticket.transferChange.employee} readOnly expandSections/>}</>:<RequestModal key={`${ticket.id}:${ticket.updatedAt||ticket.createdAt}`} embedded ticket={ticket} profile={users.find(user=>user.employeeId===ticket.requesterId)||{}} users={users}/>}</div></div>
+   <div onTransitionEnd={event=>{if(showDetails&&event.target===event.currentTarget&&event.propertyName==='grid-template-rows')scrollToSection('ticket-form-details');}} id="ticket-form-details" className={`ticket-form-reveal ${showDetails?'is-open':''}`} aria-hidden={!showDetails} inert={showDetails?undefined:''}><div className="ticket-form-reveal-inner">{ticket.sqlId&&!ticket.sqlItems?(detailError?<div role="alert"><p>{detailError}</p><Button type="button" onClick={onRetryDetails}>Retry details</Button></div>:<LoadingRows label="Loading submitted request details"/>):isChangeRequest(ticket)?<><TransferChangeSummary ticket={ticket}/>{ticket.transferDetails&&<BranchTransferFields value={ticket.transferDetails} onChange={()=>{}} mode="self" profile={ticket.transferChange.employee} readOnly expandSections/>}</>:<RequestModal key={`${ticket.id}:${ticket.version||ticket.updatedAt||ticket.createdAt}`} embedded ticket={ticket} profile={users.find(user=>user.employeeId===ticket.requesterId)||{}} users={users}/>}</div></div>
    {ticket.sqlId&&ticket.state==='Completed'&&<SqlCredentialDelivery key={ticket.sqlId} ticket={ticket} write={sqlWrite}/>}
    <RequestFulfilment key={`${ticket.id}:${ticket.fulfilment?.emailSentAt||'draft'}`} ticket={ticket} profile={profile} onAction={onAction} delivery={delivery}/>
    <section className="ticket-interactions">
@@ -212,13 +231,38 @@ export default function App() {
  const [editingTicket,setEditingTicket]=useState(null);
  const [replyTicketId,setReplyTicketId]=useState(null);
  const [designations,setDesignations]=useState([]); const [operationsMetric,setOperationsMetric]=useState(null); const [profile,setProfile]=useState(null); const [users,setUsers]=useState([]); const [mailingGroups,setMailingGroups]=useState([]); const [branches,setBranches]=useState([]); const [departments,setDepartments]=useState([]); const [active,setActive]=useState(()=>routeFromPath(window.location.pathname).page); const [dark,setDark]=useState(()=>{try{return localStorage.getItem('uidmsTheme')!=='light';}catch{return true;}}); const [menu,setMenu]=useState(false); const [modal,setModal]=useState(false); const [requestChooserOpen,setRequestChooserOpen]=useState(false); const [requestType,setRequestType]=useState('ID reset / unlock'); const [requestDrive,setRequestDrive]=useState(null); const [search,setSearch]=useState(''); const [filter,setFilter]=useState('All'); const [sort,setSort]=useState('newest'); const [requests,setRequests]=useState([]); const [selected,setSelected]=useState(null); const [accessProfile,setAccessProfile]=useState(null); const [finderProfile,setFinderProfile]=useState(null); const [profileDetailsMode,setProfileDetailsMode]=useState(null); const [toast,setToast]=useState('');
+ const [reportInitialType,setReportInitialType]=useState('');
+ const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>{try{return localStorage.getItem('uidmsSidebarCollapsed')==='true';}catch{return false;}});
+ useEffect(()=>{try{localStorage.setItem('uidmsSidebarCollapsed',String(sidebarCollapsed));}catch{}},[sidebarCollapsed]);
  const [greetingTime,setGreetingTime]=useState(()=>new Date());
  useEffect(()=>{const update=()=>setGreetingTime(new Date());const timer=window.setInterval(update,60000);window.addEventListener('focus',update);document.addEventListener('visibilitychange',update);return()=>{window.clearInterval(timer);window.removeEventListener('focus',update);document.removeEventListener('visibilitychange',update);};},[]);
  const [apiSession,setApiSession]=useState(null);
+ const [noticeFeed,setNoticeFeed]=useState(null);
+ const noticeUserId=apiSession?.user?.id;
+ const notices=noticeFeed?.userId===noticeUserId?noticeFeed?.data:null;
+ const [noticeError,setNoticeError]=useState('');
+ const refreshNotices=async signal=>{
+  if(!noticeUserId)return;
+  const data=await api('/notices',{signal});
+  if(!signal?.aborted){setNoticeFeed({userId:noticeUserId,data});setNoticeError('');}
+ };
+ useEffect(()=>{
+  if(!noticeUserId){setNoticeFeed(null);return;}
+  const controller=new AbortController();
+  setNoticeError('');
+  refreshNotices(controller.signal).catch(error=>{if(!controller.signal.aborted)setNoticeError(error.message);});
+  return ()=>controller.abort();
+ },[noticeUserId]);
+
  const [sessionPaused,setSessionPaused]=useState(false);
+ useSqlRefresh(Boolean(noticeUserId)&&!sessionPaused,refreshNotices,error=>setNoticeError(error.message),15000,noticeUserId);
  const [adminDeleteTarget,setAdminDeleteTarget]=useState(null);
- const [sessionRestore,setSessionRestore]=useState({loading:true,error:''});
- const [restoreAttempt,setRestoreAttempt]=useState(0);
+ const [sessionRestore,setSessionRestore]=useState(initialWorkspaceConnection);
+ const retryWorkspace=()=>setSessionRestore(state=>beginWorkspaceRetry(state));
+ const [openingWorkspace,setOpeningWorkspace]=useState(false);
+ const [workspaceAttempt,setWorkspaceAttempt]=useState(0);
+ const [workspaceLoad,setWorkspaceLoad]=useState({requests:'loading',directory:'loading'});
+ const pendingRequestRoute=useRef(null);
  const restoreRequest=useRef(null);
  const [pendingAuth,setPendingAuth]=useState(null);
  const [pendingEnrollment,setPendingEnrollment]=useState(null);
@@ -230,10 +274,11 @@ export default function App() {
  useEffect(()=>{const controller=new AbortController();api('/auth/options',{signal:controller.signal}).then(async options=>{if(controller.signal.aborted)return;setMockLogin(Boolean(options.mockLogin));setLoginOptions({localLogin:options.localLogin!==false,adLogin:Boolean(options.adLogin)});if(options.mockLogin){const result=await api('/auth/mock-directory',{signal:controller.signal});if(!controller.signal.aborted)setSwitchUsers(result.users);}}).catch(()=>{});return()=>controller.abort();},[]);
  const [sqlCatalog,setSqlCatalog]=useState(null);
  const [sqlDetailRevision,setSqlDetailRevision]=useState(0);
+ const [detailFailure,setDetailFailure]=useState(null);
  const clearSignedInState=()=>{
-     setApiSession(null);setSyncError('');
+     setApiSession(null);setSyncError('');pendingRequestRoute.current=null;
      
-     setProfileDetailsMode(null);setSelected(null);setModal(false);setProfile(null);setUsers([]);setRequests([]);
+     setProfileDetailsMode(null);setAccessEditorOpen(false);setSelected(null);setModal(false);setProfile(null);setUsers([]);setRequests([]);
      setSessionPaused(false);setAdminDeleteTarget(null);
  };
  const logout=async()=>{
@@ -245,9 +290,9 @@ export default function App() {
    }
  };
  useEffect(()=>{document.documentElement.style.colorScheme=dark?'dark':'light';document.body.style.backgroundColor=dark?'#0b1422':'#f8fafc';try{localStorage.setItem('uidmsTheme',dark?'dark':'light');}catch{}},[dark]);
- useEffect(()=>{if(profile&&active!==CHANGE_REQUEST&&!navFor(profile.role,profile).includes(active)){setActive('Overview');setSelected(null);}},[profile?.role,profile?.canApproveRequests,profile?.canManageActing,active]);
- useEffect(()=>{if(!profile)return;const path=selected?`/requests/${encodeURIComponent(selected.id)}`:(pagePaths[active]||'/');if(window.location.pathname!==path)window.history.pushState({uidms:true},'',path);},[active,selected,profile?.employeeId]);
- useEffect(()=>{const handlePopState=()=>{const route=routeFromPath(window.location.pathname);setActive(route.page);setSelected(route.requestId?requests.find(request=>request.id===route.requestId)||null:null);};window.addEventListener('popstate',handlePopState);return()=>window.removeEventListener('popstate',handlePopState);},[requests]);
+ useEffect(()=>{if(profile&&active!==CHANGE_REQUEST&&(active!=='Notices'||notices)&&!navFor(profile.role,profile,notices?.canManage).includes(active)){setActive('Overview');setSelected(null);}},[profile?.role,profile?.canApproveRequests,profile?.canManageActing,active,notices?.canManage]);
+ useEffect(()=>{if(!profile||pendingRequestRoute.current&&!selected&&active==='My requests')return;const path=selected?`/requests/${encodeURIComponent(selected.id)}`:(pagePaths[active]||'/');if(window.location.pathname!==path)window.history.pushState({uidms:true},'',path);},[active,selected,profile?.employeeId,workspaceLoad.requests]);
+ useEffect(()=>{const handlePopState=()=>{const route=routeFromPath(window.location.pathname);pendingRequestRoute.current=workspaceLoad.requests!=='ready'?route.requestId:null;setActive(route.page);setSelected(route.requestId?requests.find(request=>request.id===route.requestId)||null:null);};window.addEventListener('popstate',handlePopState);return()=>window.removeEventListener('popstate',handlePopState);},[requests,workspaceLoad.requests]);
  const lastAuditNavigation=useRef('');
  useEffect(()=>{
   if(!apiSession?.user?.id){lastAuditNavigation.current='';return;}
@@ -258,6 +303,7 @@ export default function App() {
  const workflowReturnPage=useRef('Overview');
  const toastTimer=useRef(null);
  const [toastKey,setToastKey]=useState(0);
+ const [accessEditorOpen,setAccessEditorOpen]=useState(false);
  useEffect(()=>{if(active!=='Workflow studio')workflowReturnPage.current=active;},[active]);
  useEffect(()=>()=>window.clearTimeout(toastTimer.current),[]);
  const closeWorkflow=()=>{const previous=workflowReturnPage.current;setSelected(null);setActive(navFor(profile?.role,profile).includes(previous)?previous:'Overview');};
@@ -265,6 +311,10 @@ export default function App() {
  const role=profile?.role||'User';
  const scopedRequests=useMemo(()=>workspaceRequests(requests,{profile,page:active,search,sort}),[requests,profile,active,search,sort]);
  const isOperationsRole=operationsRoles.includes(role);
+ const myRequests=requests.filter(request=>submittedByMe(request,profile));
+ const myAccessCount=assignedAccessSystems(profile?.recordedAccess||profile?.access).length;
+ const myPendingCount=myRequests.filter(request=>request.state==='Pending').length;
+ const myInProgressCount=myRequests.filter(request=>['Employee review','In review','Query','Approved','IT processing','HO processing'].includes(request.state)).length;
  const operationCards=operationsMetrics(requests.filter(ticket=>canViewChange(ticket,profile)),profile);
  const selectedOperation=operationCards.find(card=>card.key===operationsMetric)||operationCards.find(card=>card.key==='mine')||operationCards[0];
  useEffect(()=>setOperationsMetric(null),[profile?.employeeId,profile?.role]);
@@ -276,7 +326,7 @@ export default function App() {
    if(active==='Overview')setOperationsMetric(null);
  },[active]);
  const personalQueryMode=isOperationsRole?(selectedOperation.key==='my-queries'?'mine':selectedOperation.key==='queries'?'received':null):null;
- const replyToPersonalQuery=(ticket,index,message)=>{replySqlQuery(ticket,message,index);return false;};
+ const replyToPersonalQuery=(ticket,index,message)=>{replySqlQuery(ticket,message,index).catch(error=>notify(error.message));return false;};
  const pendingApprovalRequests=requests.filter(request=>awaitsApproval(request,profile));
  const pendingChangeCount=requests.filter(request=>awaitsChangeAction(request,profile)).length;
  const visible=scopedRequests.filter(request=>filter==='All'||(filter==='Awaiting me'?awaitsChangeAction(request,profile):request.state===filter));
@@ -353,21 +403,19 @@ export default function App() {
   catch(error){notify(error.message);}
  };
  const replySqlQuery=async(ticket,message,index)=>{
-  try{
-   const latest=await api('/requests/'+ticket.sqlId);
-   const queries=latest.queries.filter(query=>query.recipientId===profile.id&&!query.resolvedAt);
-   const match=ticket.queryHistory?.[index];
-   const row=queries.find(query=>query.message===match?.message)||queries[0];
-   if(!row)throw new Error('This query has already closed or is assigned to another employee.');
-   await sqlWrite('/queries/'+row.id+'/reply','POST',{message,version:latest.version});
-   await refreshSqlRequests(ticket.id);notify(ticketActionMessage('Responded'));
-  }catch(error){notify(error.message);}
+  const latest=await api('/requests/'+ticket.sqlId);
+  const queries=latest.queries.filter(query=>query.recipientId===profile.id&&!query.resolvedAt);
+  const match=ticket.queryHistory?.[index];
+  const row=match?.id?queries.find(query=>query.id===match.id):queries.find(query=>query.message===match?.message)||queries[0];
+  if(!row)throw new Error('This query has already closed or is assigned to another employee.');
+  await sqlWrite('/queries/'+row.id+'/reply','POST',{message,version:latest.version});
+  await refreshSqlRequests(ticket.id);notify(ticketActionMessage('Responded'));
  };
  const runSqlAction=async(state,details)=>{
   const ticket=selected;
   try{
    const path='/requests/'+ticket.sqlId;let decisionLabel;
-   if(state==='Responded')return replySqlQuery(ticket,details.message);
+   if(state==='Responded')return await replySqlQuery(ticket,details.message);
    if(state==='Query'){
     if(details.targetIds?.length!==1)throw new Error('Choose one query recipient.');
     const participants=queryRecipientsFor(users,profile,ticket);
@@ -403,18 +451,22 @@ export default function App() {
  useEffect(()=>{
   if(!apiSession||sessionPaused||!selected?.sqlId)return;
   const controller=new AbortController(),ticket=selected;
+  setDetailFailure(null);
   api('/requests/'+ticket.sqlId,{signal:controller.signal}).then(async detail=>{
    const updated=requestFromDatabase(ticket,detail);
    if(hasPortalRole(profile,'IT','Admin','Super Admin')&&['Approved','IT processing','HO processing','Completed'].includes(detail.state)){
-    const {items}=await api('/requests/'+ticket.sqlId+'/email-drafts',{signal:controller.signal});
+    const {items}=await api('/requests/'+ticket.sqlId+'/email-drafts',{signal:controller.signal}).catch(error=>{
+     if(!controller.signal.aborted)notify(error.message);
+     return {items:[]};
+    });
     const allSent=items.length&&items.every(draft=>draft.sentAt);
     const last=allSent?[...items].sort((a,b)=>b.sentAt.localeCompare(a.sentAt))[0]:null;
     updated.fulfilment={...updated.fulfilment,emailDrafts:items,emailSentAt:last?.sentAt,emailSentBy:last?.sentBy};
    }
-   setSelected(current=>current?.sqlId===ticket.sqlId?updated:current);
-  }).catch(error=>{if(!controller.signal.aborted)notify(error.message);});
+   setSelected(current=>!controller.signal.aborted&&current?.sqlId===ticket.sqlId&&current.version===ticket.version?updated:current);
+  }).catch(error=>{if(!controller.signal.aborted){setDetailFailure({id:ticket.sqlId,message:error.message});notify(error.message);}});
   return()=>controller.abort();
- },[apiSession,sessionPaused,selected?.sqlId,selected?.version,selected?.reviewableByMe,profile?.role,sqlDetailRevision]);
+ },[apiSession?.user?.id,sessionPaused,selected?.sqlId,selected?.version,selected?.reviewableByMe,profile?.role,sqlDetailRevision]);
  const refreshOrganization=async(signal)=>{
   const [catalog,directory,self]=await Promise.all([api('/lookups',{signal}),api('/users?pageSize=100',{signal}),api('/profile',{signal})]);
   if(signal?.aborted)return;
@@ -424,13 +476,10 @@ export default function App() {
   if(own){
    const scope=self;
    if(signal?.aborted)return;
-   const access={enabledSystems:[],otherAccess:[],systemRoles:{}};
-   for(const grant of scope.access){
-    if(grant.RoleName)(access.systemRoles[grant.SystemName]||=[]).push(grant.RoleName);
-    else access.enabledSystems.push(grant.SystemName);
-   }
+   const access=accessInventory(scope,catalog);
+   const recordedAccess=accessInventory(scope,catalog,true);
    const designation=catalog.organizations.find(row=>row.Id===own.designationId)?.Name||'';
-   setProfile(current=>current?.id===own.id?{...current,...own,designation,access}:current);
+   setProfile(current=>current?.id===own.id?{...current,...own,designation,access,recordedAccess}:current);
    setApiSession(session=>session?{...session,user:own}:session);
   }
   setUsers(current=>directory.items.map(user=>{
@@ -440,9 +489,37 @@ export default function App() {
   }));
   setBranches(catalog.organizations.filter(row=>row.Kind==='branch').map(row=>row.Name));
   setDepartments(catalog.organizations.filter(row=>row.Kind==='department').map(row=>row.Name));
-  setDesignations(catalog.organizations.filter(row=>row.Kind==='designation').map(row=>row.Name));
+  setDesignations(catalog.organizations.filter(row=>row.Kind==='designation'&&!isAdminRoleDesignation(row.Name)).map(row=>row.Name));
   setMailingGroups(catalog.mailingGroups.map(row=>({address:row.Email,name:row.Name,members:row.IsMember?[profile.employeeId]:[]})));
  };
+ const loadFullWorkspace=!['User directory','Reports'].includes(active);
+ const workspaceReady=loadFullWorkspace&&workspaceLoad.requests==='ready'&&workspaceLoad.directory==='ready';
+ useEffect(()=>{
+  if(!apiSession?.user?.id||!sqlCatalog||!loadFullWorkspace)return;
+  const controller=new AbortController();
+  const {signal}=controller;
+  const settle=(key,status)=>{if(!signal.aborted)setWorkspaceLoad(current=>({...current,[key]:status}));};
+  setWorkspaceLoad({requests:'loading',directory:'loading'});
+  fetchDatabaseRequests(signal).then(tickets=>{
+   if(signal.aborted)return;
+   setRequests(tickets);
+   const pending=pendingRequestRoute.current;
+   pendingRequestRoute.current=null;
+   if(pending===routeFromPath(window.location.pathname).requestId&&pending)setSelected(tickets.find(ticket=>ticket.id===pending)||null);
+   settle('requests','ready');
+  }).catch(()=>settle('requests','error'));
+  api('/users?pageSize=100',{signal}).then(async directory=>{
+   const lookup=id=>sqlCatalog.organizations.find(row=>row.Id===id)?.Name||'';
+   const visibleUsers=await Promise.all(directory.items.filter(user=>user.id!==apiSession.user.id).map(async user=>{
+    const inventory=await api('/users/'+user.id+'/access',{signal});
+    return {...user,systemId:user.employeeId,branch:lookup(user.branchId),department:lookup(user.departmentId),designation:lookup(user.designationId),access:accessInventory(inventory,sqlCatalog)};
+   }));
+   if(signal.aborted)return;
+   setUsers([profile,...visibleUsers]);
+   settle('directory','ready');
+  }).catch(()=>settle('directory','error'));
+  return ()=>controller.abort();
+ },[apiSession?.user?.id,workspaceAttempt,loadFullWorkspace]);
  const refreshLive=async signal=>{
   const [tickets]=await Promise.all([fetchDatabaseRequests(signal),refreshOrganization(signal)]);
   if(signal?.aborted)return;
@@ -455,60 +532,84 @@ export default function App() {
   });
   setSyncError('');
  };
- useSqlRefresh(Boolean(apiSession)&&!sessionPaused,refreshLive,error=>setSyncError(error.status===401?'':'Could not refresh UIDMS data. Updates will retry automatically.'));
+ useSqlRefresh(Boolean(apiSession)&&!sessionPaused&&workspaceReady,refreshLive,error=>setSyncError(error.status===401?'':'Could not refresh UIDMS data. Updates will retry automatically.'));
+ const [notificationReadRevision,setNotificationReadRevision]=useState(0);
+ const markConversationRead=async ticket=>{
+  if(!ticket.sqlId)return;
+  await sqlWrite('/notifications/requests/'+ticket.sqlId+'/conversation/read','POST',{version:ticket.version});
+  setNotificationReadRevision(value=>value+1);
+ };
  const openSqlNotification=async notification=>{
   try{
-   if(!notification.ReadAt)await sqlWrite('/notifications/'+notification.Id+'/read','POST',{});
+   const conversation=Boolean(notification.RequestId)&&/:(?: query response received| a query needs your response)\.$/i.test(notification.Message);
+   if(!conversation&&!notification.ReadAt)await sqlWrite('/notifications/'+notification.Id+'/read','POST',{});
    if(!notification.RequestId)return;
    let target=requests.find(ticket=>ticket.sqlId===notification.RequestId);
    if(!target){const tickets=await fetchDatabaseRequests();setRequests(tickets);target=tickets.find(ticket=>ticket.sqlId===notification.RequestId);}
    if(!target)throw new Error('This request is no longer available to your account.');
-   setSelected(target);
+   setReplyTicketId(conversation?target.id:null);setSelected(target);
   }catch(error){notify(error.message);throw error;}
  };
- const completeDatabaseSignIn=async(result,{restoring=false,isCurrent=()=>true}={})=>{
+ const completeDatabaseSignIn=async(result,{restoring=false,isCurrent=()=>true,signal,beforeOpen}={})=>{
+  setOpeningWorkspace(true);
   try{
-   const [catalog,tickets,directory]=await Promise.all([api('/lookups'),fetchDatabaseRequests(),api('/users?pageSize=100')]);
-
+   const [catalog,inventory,signature]=await Promise.all([
+    api('/lookups',{signal}),api('/profile',{signal}),
+    api('/profile/signature',{format:'blob',signal}).catch(error=>{if(error.status!==404||error.code!=='SIGNATURE_NOT_FOUND')throw error;return null;}),
+   ]);
    const lookup=id=>catalog.organizations.find(row=>row.Id===id)?.Name||'';
-   const mapUser=user=>({...user,systemId:user.employeeId,branch:lookup(user.branchId),department:lookup(user.departmentId),designation:lookup(user.designationId),access:{}});
-   const [current,...visibleUsers]=await Promise.all([result.user,...directory.items.filter(user=>user.id!==result.user.id)].map(async user=>{
-    const row=mapUser(user);
-    const {access}=await api('/users/'+user.id+'/access');
-    row.access={systemRoles:{},enabledSystems:[],otherAccess:[]};
-    for(const grant of access){
-      if(grant.RoleName)(row.access.systemRoles[grant.SystemName]||=[]).push(grant.RoleName);
-      else row.access.enabledSystems.push(grant.SystemName);
-    }
-    return row;
-   }));
-   const signature=await api('/profile/signature',{format:'blob'}).catch(error=>{if(error.status!==404||error.code!=='SIGNATURE_NOT_FOUND')throw error;return null;});
+   const user=inventory.user;
+   const current={...user,systemId:user.employeeId,branch:lookup(user.branchId),department:lookup(user.departmentId),
+    designation:lookup(user.designationId),access:accessInventory(inventory,catalog),recordedAccess:accessInventory(inventory,catalog,true)};
    if(signature)current.signature=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Could not read your saved signature.'));reader.readAsDataURL(signature);});
    if(!isCurrent())return;
-   if(restoring){const route=routeFromPath(window.location.pathname);setProfile(current);setActive(route.page);setSelected(route.requestId?tickets.find(ticket=>ticket.id===route.requestId)||null:null);}
-   else enterWorkspace(current);
+   if(beforeOpen)await beforeOpen();
+   if(!isCurrent())return;
+   setWorkspaceLoad({requests:'loading',directory:'loading'});
+   if(restoring){
+    const route=routeFromPath(window.location.pathname);
+    pendingRequestRoute.current=route.requestId;
+    setProfile(current);setActive(route.page);setSelected(null);
+   }else enterWorkspace(current);
    setOrganizationRouting(catalog.organizations);
   setSqlCatalog(catalog);
    setMailingGroups(catalog.mailingGroups.map(row=>({address:row.Email,name:row.Name,members:row.IsMember?[result.user.employeeId]:[]})));
-   setUsers([current,...visibleUsers]);
+   setUsers([current]);
    setBranches(catalog.organizations.filter(row=>row.Kind==='branch').map(row=>row.Name));
    setDepartments(catalog.organizations.filter(row=>row.Kind==='department').map(row=>row.Name));
-   setDesignations(catalog.organizations.filter(row=>row.Kind==='designation').map(row=>row.Name));
+   setDesignations(catalog.organizations.filter(row=>row.Kind==='designation'&&!isAdminRoleDesignation(row.Name)).map(row=>row.Name));
    setApiSession(result);
-   setRequests(tickets);
+
   }catch(error){
    if(!restoring)await api('/auth/logout',{method:'POST',body:{},csrfToken:result.csrfToken}).catch(()=>{});
    throw error;
-  }
+  }finally{if(isCurrent())setOpeningWorkspace(false);}
  };
  useEffect(()=>{
+  if(sessionRestore.nextAttempt===null)return;
+  const timer=setTimeout(retryWorkspace,Math.max(0,sessionRestore.nextAttempt-Date.now()));
+  return()=>clearTimeout(timer);
+ },[sessionRestore.nextAttempt]);
+ useEffect(()=>{
   let current=true;
-  setSessionRestore({loading:true,error:''});
-  // Reuse the request during React StrictMode's development effect replay.
-  const pending=restoreRequest.current||(restoreRequest.current=restorePortalSession(api));
-  pending.then(async result=>{if(!current)return;if(result)await completeDatabaseSignIn(result,{restoring:true,isCurrent:()=>current});if(current)setSessionRestore({loading:false,error:''});}).catch(error=>{if(current)setSessionRestore({loading:false,error:error.message||'Could not restore your session. Please retry.'});});
+  const attempt=sessionRestore.attempt;
+  // Reuse the session request during React StrictMode effect replay.
+  if(restoreRequest.current?.attempt!==attempt){
+   restoreRequest.current={attempt,pending:restorePortalSession(api,AbortSignal.timeout(12000))};
+  }
+  const connected=async()=>{
+   if(!current||attempt===1)return;
+   setSessionRestore(state=>({...state,phase:'connected'}));
+   await new Promise(resolve=>setTimeout(resolve,500));
+  };
+  restoreRequest.current.pending.then(async result=>{
+   if(!current)return;
+   if(result)await completeDatabaseSignIn(result,{restoring:true,isCurrent:()=>current,signal:AbortSignal.timeout(12000),beforeOpen:connected});
+   else await connected();
+   if(current)setSessionRestore(state=>({...state,phase:'ready',nextAttempt:null}));
+  }).catch(error=>{if(current)setSessionRestore(state=>workspaceConnectionFailed(state,error));});
   return()=>{current=false;};
- },[restoreAttempt]);
+ },[sessionRestore.attempt]);
  const signInWithDatabase=async(selected,password,provider='local')=>{
   const result=await startPortalLogin(api,selected.employeeId,password,provider);
   if(result.onboardingRequired){setPendingEnrollment(result);return '';}
@@ -522,22 +623,41 @@ export default function App() {
   try{await refreshOrganization();notify('Your profile has been updated.');}
   catch{notify('Profile saved. Refresh the page to load the latest access records.');}
  };
- if(!profile&&(sessionRestore.loading||sessionRestore.error))return <main className="session-restore-screen" style={{minHeight:'100dvh',display:'grid',placeItems:'center',padding:24}}><section style={{maxWidth:440,textAlign:'center'}} aria-live="polite"><h1>{sessionRestore.loading?'Restoring your session...':'Could not load your workspace'}</h1>{sessionRestore.error&&<><p role="alert">{sessionRestore.error}</p><button type="button" className="button button-primary" onClick={()=>{restoreRequest.current=null;setSessionRestore({loading:true,error:''});setRestoreAttempt(value=>value+1);}}>Retry</button></>}</section></main>;
+ if(!profile&&sessionRestore.phase!=='ready')return <SessionLoading dark={dark} loading={sessionRestore.phase==='opening'} connection={sessionRestore} onRetry={retryWorkspace}/>;
  if(!profile&&pendingEnrollment)return <ProfileOnboarding enrollment={pendingEnrollment} api={api} onCancel={()=>setPendingEnrollment(null)} onComplete={async result=>{if(result.challenge)setPendingAuth(result);else await completeDatabaseSignIn(result);setPendingEnrollment(null);}}/>;
- if(!profile)return <><Login users={switchUsers} dark={dark} onToggleTheme={()=>setDark(value=>!value)} onLogin={signInWithDatabase} passwordRequired mockLogin={mockLogin} loginOptions={loginOptions}/>{pendingAuth&&<LoginVerification challenge={pendingAuth} api={api} onCancel={()=>setPendingAuth(null)} onVerify={async code=>{const result=await verifyPortalMfa(api,pendingAuth.challenge,code);await completeDatabaseSignIn(result);setPendingAuth(null);}}/>}</>;
+ if(!profile)return <>{openingWorkspace&&<SessionLoading dark={dark} loading overlay/>}<Login users={switchUsers} dark={dark} onToggleTheme={()=>setDark(value=>!value)} onLogin={signInWithDatabase} passwordRequired mockLogin={mockLogin} loginOptions={loginOptions}/>{pendingAuth&&<LoginVerification challenge={pendingAuth} api={api} onCancel={()=>setPendingAuth(null)} onVerify={async code=>{const result=await verifyPortalMfa(api,pendingAuth.challenge,code);await completeDatabaseSignIn(result);setPendingAuth(null);}}/>}</>;
 
- const nav=navFor(role,profile); const displayName=profile.name||'Rahim Ahmed'; const initials=displayName.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();
- return <div className={`app-shell ${dark?'theme-dark':''}`}><Sidebar catalog={sqlCatalog} onSaveProfile={saveProfile} pendingApprovalCount={pendingApprovalRequests.length} active={active} onNavigate={x=>{setActive(x);setSelected(null);setAccessProfile(null);if(x==='Approvals'){setOperationsMetric(null);setSearch('');setFilter(pendingApprovalRequests.length?'Awaiting me':'All');}}} open={menu} onClose={()=>setMenu(false)} items={nav} profile={profile} onLogout={logout} onSaveSignature={async signature=>{await sqlWrite('/profile/signature','PUT',{base64:signature.split(',')[1]});setProfile(current=>({...current,signature}));notify('Your signature has been saved.');}}/><main className={active === 'Overview' && !selected ? 'content-shell overview-shell' : active === 'Create a request' && !selected ? 'content-shell request-centre-shell' : active === 'Approvals' && !selected ? 'content-shell approvals-shell' : active === 'Audit trail' && !selected ? 'content-shell audit-shell' : 'content-shell'}><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" onClick={()=>setMenu(true)} aria-label="Open navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>UIDMS</span><Icon name="chevron" size={14}/><strong>{selected?.id||requestTypeLabel(active)}</strong></div></div><div className="topbar-actions"><label className="global-search"><Icon name="search" size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search tickets, people, systems" aria-label="Search"/><kbd>⌘ K</kbd></label><span className="topbar-divider"/><button type="button" className="topbar-theme-switch" role="switch" aria-checked={dark} onClick={()=>setDark(value=>!value)} aria-label="Dark theme" title={dark?"Switch to light mode":"Switch to dark mode"}><span className="theme-switch-thumb"/><span className="theme-switch-sun"><Icon name="sun" size={15}/></span><span className="theme-switch-moon"><Icon name="moon" size={15}/></span></button><SessionTimeout session={apiSession} onTiming={timing=>setApiSession(current=>current?{...current,session:timing}:current)} onBlock={setSessionPaused} onSignOut={logout} onSignIn={clearSignedInState}/><NotificationCenter key={profile.id} userId={profile.id} enabled={Boolean(apiSession)&&!sessionPaused} onOpen={openSqlNotification} onAlert={notify}/><span className="topbar-system-id" title="System ID">{profile?.systemId||profile?.employeeId||'No ID'}</span><span className="role-chip" aria-label="Current role">{role}</span><div className="profile-menu-wrap" onPointerEnter={event=>{
+ const needsDirectory=active==='Admin settings'||active==='Overview'&&isOperationsRole;
+ const needsRequests=Boolean(pendingRequestRoute.current)||['Overview','My requests','Approvals','My access','Create a request','Joiners & transfers',CHANGE_REQUEST].includes(active);
+ const pageResources=[...(needsRequests?[workspaceLoad.requests]:[]),...(needsDirectory?[workspaceLoad.directory]:[])];
+ const pageLoading=pageResources.includes('loading');
+ const pageLoadError=pageResources.includes('error');
+ const operationMetricRows=[['total','active','approved','closed','rejected'],['mine','it','coo','it-processing','ho-processing','hr'],['cito','queries','my-queries']];
+ const nav=navFor(role,profile,notices?.canManage); const displayName=profile.name||'Rahim Ahmed'; const initials=displayName.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();
+ return <div className={`app-shell ${dark?'theme-dark':''}${sidebarCollapsed?' sidebar-collapsed':''}`}><Sidebar catalog={sqlCatalog} onSaveProfile={saveProfile} onUpdateAccess={()=>{setSelected(null);setAccessProfile(null);setActive('My access');setAccessEditorOpen(true);}} pendingApprovalCount={pendingApprovalRequests.length} active={active} onNavigate={x=>{pendingRequestRoute.current=null;setAccessEditorOpen(false);if(x==='Reports')setReportInitialType('');setActive(x);setSelected(null);setAccessProfile(null);if(x==='Approvals'){setOperationsMetric(null);setSearch('');setFilter(pendingApprovalRequests.length?'Awaiting me':'All');}}} open={menu} onClose={()=>setMenu(false)} items={nav} profile={profile} onLogout={logout} onSaveSignature={async signature=>{await sqlWrite('/profile/signature','PUT',{base64:signature.split(',')[1]});setProfile(current=>({...current,signature}));notify('Your signature has been saved.');}}/><main className={active === 'Overview' && !selected ? 'content-shell overview-shell' : active === 'Create a request' && !selected ? 'content-shell request-centre-shell' : active === 'Approvals' && !selected ? 'content-shell approvals-shell' : active === 'Audit trail' && !selected ? 'content-shell audit-shell' : active === 'Notices' ? 'content-shell notices-shell' : active === 'Acting appointments' && !selected ? 'content-shell acting-shell' : active === 'User directory' && !selected ? 'content-shell user-directory-shell' : active === 'Approver assignments' && !selected ? 'content-shell approver-shell' : active === 'System Email Templates' && !selected ? 'content-shell email-templates-shell' : active === 'Workflow studio' && !selected ? 'content-shell workflow-studio-shell' : 'content-shell'}><header className="topbar"><button type="button" className="sidebar-collapse-toggle" aria-expanded={!sidebarCollapsed} aria-controls="workspace-navigation" aria-label={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} title={sidebarCollapsed?'Expand sidebar':'Collapse sidebar'} onClick={()=>setSidebarCollapsed(value=>!value)}><Icon name="chevron" size={16}/></button><div className="topbar-left"><button className="icon-button mobile-menu" onClick={()=>setMenu(true)} aria-label="Open navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>UIDMS</span><Icon name="chevron" size={14}/><strong>{selected?.id||requestTypeLabel(active)}</strong></div></div>{Boolean(notices?.items.length)&&<div className="topbar-notice" style={{'--notice-cycle':`${Math.max(60,Math.ceil(notices.items.reduce((length,item)=>length+item.Message.length+40,0)/4))}s`}}>
+   <Icon name="info" size={16}/><strong>Notice</strong>
+   <div className="notice-window" tabIndex={0} role="region" aria-label="Workspace notices">
+    <span className="notice-track">
+     <img className="notice-separator notice-bank-logo" src="/commercial-bank.png" alt=""/>
+     {notices.items.map((item,index)=><React.Fragment key={item.Id}>
+      {index>0&&<img className="notice-separator" src={uidmsLogo} alt=""/>}
+      <span className={`notice-ticker-item notice-${item.Importance.toLowerCase()}`}><NoticeBadge importance={item.Importance}/><span>{item.Message}</span>{item.LinkUrl&&<a href={item.LinkUrl} target="_blank" rel="noopener noreferrer">Click here</a>}</span>
+     </React.Fragment>)}
+     <img className="notice-separator notice-bank-logo" src="/commercial-bank.png" alt=""/>
+    </span>
+   </div>
+   <div className="notice-sweep" aria-hidden="true"><img src={uidmsLogo} alt=""/><img src={bankLogo} alt=""/></div>
+  </div>}<div className="topbar-actions"><label className="global-search"><Icon name="search" size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search tickets, people, systems" aria-label="Search"/><kbd>⌘ K</kbd></label><span className="topbar-divider"/><button type="button" className="topbar-theme-switch" role="switch" aria-checked={dark} onClick={()=>setDark(value=>!value)} aria-label="Dark theme" title={dark?"Switch to light mode":"Switch to dark mode"}><span className="theme-switch-thumb"/><span className="theme-switch-sun"><Icon name="sun" size={15}/></span><span className="theme-switch-moon"><Icon name="moon" size={15}/></span></button><SessionTimeout session={apiSession} onTiming={timing=>setApiSession(current=>current?{...current,session:timing}:current)} onBlock={setSessionPaused} onSignOut={logout} onSignIn={clearSignedInState}/><NotificationCenter key={profile.id} userId={profile.id} enabled={Boolean(apiSession)&&!sessionPaused} onOpen={openSqlNotification} onAlert={notify} readRevision={notificationReadRevision}/><span className="topbar-system-id" title="System ID">{profile?.systemId||profile?.employeeId||'No ID'}</span><span className="role-chip" aria-label="Current role">{role}</span><div className="profile-menu-wrap" onPointerEnter={event=>{
   if(event.pointerType==='mouse')setProfileDetailsMode(mode=>mode??'hover');
  }} onPointerLeave={()=>setProfileDetailsMode(mode=>mode==='hover'?null:mode)} onKeyDown={event=>{
   if(event.key==='Escape'){
    event.currentTarget.querySelector('.topbar-profile-trigger').focus();
    setProfileDetailsMode(null);
   }
- }}><button type="button" className="topbar-profile-trigger" onClick={()=>setProfileDetailsMode(mode=>mode==='pinned'?null:'pinned')} aria-label={`Open profile for ${displayName}`} aria-expanded={Boolean(profileDetailsMode)} title="View your profile"><Avatar initials={initials} tone="navy"/></button>{profileDetailsMode&&<ProfileDetails profile={profile} onClose={()=>setProfileDetailsMode(null)} onTemplates={()=>{setSelected(null);setActive('System Email Templates');setProfileDetailsMode(null);}}/>}</div><button type="button" className="icon-button topbar-logout" aria-label="Log out" title="Log out" onClick={logout}><Icon name="logout" size={19}/></button></div></header><div className="page-content">
+ }}><button type="button" className="topbar-profile-trigger" onClick={()=>setProfileDetailsMode(mode=>mode==='pinned'?null:'pinned')} aria-label={`Open profile for ${displayName}`} aria-expanded={Boolean(profileDetailsMode)} title="View your profile"><Avatar initials={initials} tone="navy"/></button>{profileDetailsMode&&<ProfileDetails profile={profile} onClose={()=>setProfileDetailsMode(null)} onTemplates={()=>{setSelected(null);setActive('System Email Templates');setProfileDetailsMode(null);}}/>}</div><button type="button" className="icon-button topbar-logout logout-door-button" aria-label="Log out" title="Log out" onClick={logout}><Icon name="exitDoor" size={19}/></button></div></header><div className="page-content" aria-busy={pageLoading}>
  {syncError&&<p role="status" className="fulfilment-note workspace-sync-error">{syncError}</p>}
- {selected&&!canViewChange(selected,profile)?<section className="panel directory-panel"><p>This request is not available to your account.</p><Button onClick={()=>setSelected(null)}>Back to requests</Button></section>:selected?<TicketDetail onAdminDelete={canManageUsers(role)&&selected.sqlId?()=>setAdminDeleteTarget({kind:'request',id:selected.sqlId}):undefined} sqlWrite={sqlWrite} queryMode={personalQueryMode} ticket={selected} role={role} profile={profile} users={users} focusReply={replyTicketId===selected.id} onBack={()=>{setSelected(null);setReplyTicketId(null);}} onAction={action} onContinueChange={ticket=>setChangeModal(ticket)} delivery={canReceiveCredentials(selected,profile)?credentialVault[selected.id]:undefined} onEdit={ticket=>{setEditingTicket(ticket);setModal(true);}} onDelete={deleteSqlRequest}/>:active==='Overview'?<><div className="welcome-banner"><div><p className="eyebrow">{new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'Asia/Dhaka'}).format(greetingTime).toUpperCase()} <span className="live-dot"/> {role.toUpperCase()} WORKSPACE</p><h1>{timeGreeting(greetingTime)}, {displayName}</h1><p className="welcome-audit-note"><Icon name="clock" size={13}/>All decisions and queries are logged on each ticket.</p></div>{['IT','CITO'].includes(role)&&<OperationsFinder users={users} requests={requests.filter(request=>canViewChange(request,profile))} onViewAccess={setFinderProfile} onOpenRequest={setSelected}/>}<div className="banner-art" aria-hidden="true"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-shield"><Icon name="users" size={28}/></div></div></div>{isOperationsRole?<div className="metrics-grid operations-metrics">{[['total','active','approved','closed','rejected'],['mine','it','coo','it-processing','ho-processing','hr'],['cito','queries','my-queries']].map((keys,index)=><div key={index} className="metrics-grid operations-metric-row" style={{'--metric-columns':keys.filter(key=>operationCards.some(card=>card.key===key)).length}}>{keys.map(key=>operationCards.find(card=>card.key===key)).filter(Boolean).map(card=><Metric key={card.key} label={card.label} value={card.value} note={card.note} icon={card.icon} tone={card.tone} selected={selectedOperation.key===card.key} onClick={()=>{setOperationsMetric(card.key);setFilter('All');setSearch('');}}/>)}</div>)}</div>:(<div className="metrics-grid"><Metric label={role==='User'?'My active access':'Active identities'} value={role==='User'?'12':users.length} note={role==='User'?'Across 8 systems':'Across all roles'} icon="grid" onClick={()=>setActive(['IT','CITO','Admin','Platform Admin','Super Admin'].includes(role)?'User directory':'My access')}/><Metric label={role==='User'?'Pending requests':'Awaiting my review'} value={requests.filter(request=>request.state==='Pending'&&(role==='User'?request.requesterId===profile.employeeId:(isChangeRequest(request)?canReviewChange(request,profile):isNewUser(request)?canReviewNewUser(request,profile):request.assignedRole===role&&(role!=='Branch manager'||request.branch===profile.branch)))).length} note="Needs attention" icon="clock" tone="amber" onClick={()=>{setFilter('Pending');setActive(role==='User'?'My requests':'Approvals');}}/><Metric label="In progress" value="05" note="Moving through approval" icon="inbox" tone="violet" onClick={()=>{setFilter('In review');setActive(role==='User'?'My requests':'Approvals');}}/><Metric label="Completed this month" value="18" note="All activity is audited" icon="check" tone="green" onClick={()=>{setFilter('Approved');setActive(role==='User'?'My requests':'Approvals');}}/></div>)}{!isOperationsRole&&(<section className="panel overview-request-panel"><SectionTitle eyebrow="QUICK REQUESTS" title="Start a request"><span className="dashboard-section-note">Choose a service to get started</span></SectionTitle><RequestTypeCards profile={profile} pendingChangeCount={pendingChangeCount} compact role={role} department={profile?.department} onContinue={(type,drive)=>{setRequestDrive(drive||null);if(type===CHANGE_REQUEST||type==='Branch transfer'){setSelected(null);setFilter(pendingChangeCount?'Awaiting me':'All');setSearch('');setActive(CHANGE_REQUEST);return;}setRequestType(type);setModal(true);}}/></section>)}<div className={`main-grid${personalQueryMode?' personal-query-grid':''}`}><OverviewRequestQueue key={`${profile.employeeId}:${operationsMetric}`} rows={isOperationsRole?selectedOperation.rows.filter(ticket=>`${ticket.id} ${ticket.name} ${requestTypeLabel(ticket.action)} ${ticket.system} ${ticket.branch}`.toLowerCase().includes(search.toLowerCase())):scopedRequests} filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} eyebrow={role==='User'?'YOUR ACTIVITY':'WORK QUEUE'} title={isOperationsRole?selectedOperation.label:role==='User'?'Recent requests':'Requests needing attention'} onViewQueue={()=>{if(isOperationsRole){setOperationsMetric(selectedOperation.key);setFilter('All');setSearch('');}setActive(role==='User'?'My requests':'Approvals');}} renderRows={rows=>personalQueryMode?<PersonalQueryThreads rows={rows} mode={personalQueryMode} profile={profile} users={users} onOpen={setSelected} onReply={replyToPersonalQuery}/>:<RequestRows rows={rows} onOpen={setSelected}/>}/>{!personalQueryMode&&<aside className="right-rail"><QueryInbox requests={requests.filter(request=>canViewChange(request,profile))} profile={profile} onOpen={(ticket,reply=false)=>{setReplyTicketId(reply?ticket.id:null);setSelected(ticket);}}/></aside>}</div></>:active==='Approvals'?<ApprovalsPage key={filter==='Awaiting me'?'awaiting-me':'all-approvals'} initialRange={filter==='Awaiting me'||isOperationsRole&&operationsMetric?'All time':'Today'} rows={filter==='Awaiting me'?pendingApprovalRequests:isOperationsRole&&operationsMetric?selectedOperation.rows:scopedRequests} role={role} filter={filter==='Awaiting me'?'All':filter} onFilter={setFilter} renderRows={rows=>personalQueryMode?<PersonalQueryThreads rows={rows} mode={personalQueryMode} profile={profile} users={users} onOpen={setSelected} onReply={replyToPersonalQuery}/>:<RequestRows rows={rows} onOpen={setSelected}/>}/>:active==='My access'?<MyAccess onRequest={()=>setModal(true)} requests={requests} profile={profile} onOpen={setSelected}/>:active==='Create a request'?<SystemAccessPage profile={profile} pendingChangeCount={pendingChangeCount} department={profile?.department} role={role} onContinue={(type,drive)=>{setRequestDrive(drive||null);if(type===CHANGE_REQUEST||type==='Branch transfer'){setSelected(null);setFilter(pendingChangeCount?'Awaiting me':'All');setSearch('');setActive(CHANGE_REQUEST);return;}setRequestType(type);setModal(true);}}/>:active==='User directory'?(accessProfile?<MyAccess profile={users.find(user=>user.employeeId===accessProfile.employeeId)||accessProfile} requests={requests} onOpen={setSelected} onBack={()=>setAccessProfile(null)} readOnly/>:<UserDirectory onBack={()=>{setAccessProfile(null);setActive('Overview');}} users={users} requests={requests} onViewAccess={setAccessProfile} onOpenRequest={setSelected}/>):active==='System Email Templates'&&canManageTemplates(role,profile)?<SystemEmailWorkspace session={apiSession}/>:active==='Acting appointments'&&canUseActingAppointments(profile)?<ActingAssignments profile={profile} write={sqlWrite} onRefresh={refreshLive}/>:active==='Approver assignments'&&(canManageApprovers(role)||hasPortalRole(profile,'IT'))?<ApproverAssignments write={sqlWrite} onRefresh={refreshLive}/>:active==='Workflow studio'&&canManageUsers(role)?<DatabaseWorkflows onBack={closeWorkflow} catalog={sqlCatalog} write={sqlWrite} onRefresh={refreshLive} notify={notify} role={role}/>:active==='Admin settings'&&canManageUsers(role)?<DatabaseAdministration users={users} catalog={sqlCatalog} write={sqlWrite} onRefresh={refreshOrganization} notify={notify} role={role}/>:active==='Reports'?<Reports requests={requests.filter(request=>canViewChange(request,profile))} users={users} onOpen={setSelected}/>:active==='Audit trail'&&canManageUsers(role)?<DatabaseAudit/>:active==='Joiners & transfers'?<RequestsPage title="Joiners & transfers" rows={requests.filter(ticket=>['new-user','movement','branch-transfer'].includes(ticket.typeCode))} showCreate role={role} onOpen={setSelected} onRequest={()=>setChangeModal('new')} onFilter={setFilter} filter={filter} sort={sort} onSort={setSort} notify={notify}/>:<RequestsPage title={active} rows={active===CHANGE_REQUEST?visible.filter(isChangeRequest):visible} showCreate={active!==CHANGE_REQUEST||canRequestBranchTransfer(profile)} role={role} onOpen={setSelected} onRequest={()=>active===CHANGE_REQUEST?setChangeModal('new'):setRequestChooserOpen(true)} onFilter={setFilter} filter={filter} sort={sort} onSort={setSort} notify={notify}/> }
- </div><footer className="page-footer"><span>&copy; 2026 Information Technology Department, CBC Bangladesh. All rights reserved.</span><span><i/> CBC internal portal</span></footer></main>{requestChooserOpen&&<NewRequestModal profile={profile} pendingChangeCount={pendingChangeCount} department={profile?.department} role={role} onClose={()=>setRequestChooserOpen(false)} onContinue={(type,drive)=>{setRequestDrive(drive||null);setRequestChooserOpen(false);if(type===CHANGE_REQUEST||type==='Branch transfer'){setSelected(null);setFilter(pendingChangeCount?'Awaiting me':'All');setSearch('');setActive(CHANGE_REQUEST);return;}setEditingTicket(null);setRequestType(type);setModal(true);}}/>}{changeModal&&<TransferChangeModal key={changeModal.id||'new-change'} ticket={changeModal==='new'?null:changeModal} profile={profile} users={users} branches={branches} departments={departments} onClose={()=>setChangeModal(null)} onSubmit={submitChange}/ >}{modal&&<RequestModal key={editingTicket?.id||'new'} ticket={editingTicket} editable={Boolean(editingTicket)} onClose={()=>{setModal(false);setEditingTicket(null);}} onSubmit={submit} profile={profile} users={users} branches={branches} departments={departments} mailingGroups={mailingGroups} initialType={requestType} initialDrive={requestDrive}/ >}{finderProfile&&<div className="modal-scrim" role="presentation" onClick={()=>setFinderProfile(null)}><section className="request-modal finder-access-modal" role="dialog" aria-modal="true" aria-label={`Current access for ${finderProfile.name}`} onClick={event=>event.stopPropagation()}><header className="modal-header"><div><p className="eyebrow">CURRENT ACCESS</p><h2>{finderProfile.name}</h2><p className="modal-subtitle">{finderProfile.employeeId} / {finderProfile.department} / {finderProfile.branch}</p></div><button type="button" className="icon-button" onClick={()=>setFinderProfile(null)} aria-label="Close current access"><Icon name="close"/></button></header><MyAccess profile={users.find(user=>user.employeeId===finderProfile.employeeId)||finderProfile} readOnly/></section></div>}<>{adminDeleteTarget&&<AdminDeleteDialog {...adminDeleteTarget} write={sqlWrite} onClose={()=>setAdminDeleteTarget(null)} onDeleted={async()=>{setAdminDeleteTarget(null);setSelected(null);notify("Request deleted. Audit history retained.");await refreshLive();}}/>}</><FloatingQueryChat key={profile.employeeId} profile={profile} requests={requests.filter(request=>canViewChange(request,profile))} onOpen={(ticket,reply=false)=>{setSelected(ticket);setReplyTicketId(null);if(reply)requestAnimationFrame(()=>setReplyTicketId(ticket.id));}}/>{toast&&<div key={toastKey} className="toast" role="status" aria-live="polite" aria-atomic="true"><span><Icon name="check" size={17}/></span>{toast}</div>}</div>;
+  {active==='Notices'?(notices?.canManage?<NoticeWorkspace catalog={sqlCatalog} session={apiSession} canGrant={notices.canGrant} onChanged={()=>refreshNotices()}/>:noticeError?<p role="alert">{noticeError}</p>:<NoticeLoading/>):pageLoadError?<section className="panel directory-panel" role="alert"><p>Could not load the data for this page.</p><Button type="button" onClick={()=>{setWorkspaceLoad({requests:'loading',directory:'loading'});setWorkspaceAttempt(attempt=>attempt+1);}}>Retry loading</Button></section>:pageLoading?(active==='Overview'&&!selected?<OverviewLoading profile={profile} role={role} operations={isOperationsRole} personalQueryMode={personalQueryMode} metricRows={operationMetricRows.map(keys=>keys.filter(key=>operationCards.some(card=>card.key===key)).length)}/>:<PageLoading page={pendingRequestRoute.current?'Ticket details':active}/>):selected&&!canViewChange(selected,profile)?<section className="panel directory-panel"><p>This request is not available to your account.</p><Button onClick={()=>setSelected(null)}>Back to requests</Button></section>:selected?<TicketDetail onAdminDelete={canManageUsers(role)&&selected.sqlId?()=>setAdminDeleteTarget({kind:'request',id:selected.sqlId}):undefined} sqlWrite={sqlWrite} detailError={detailFailure?.id===selected.sqlId?detailFailure?.message:undefined} onRetryDetails={()=>setSqlDetailRevision(value=>value+1)} onConversationRead={markConversationRead} onConversationReply={replySqlQuery} ticket={selected} role={role} profile={profile} users={users} focusReply={replyTicketId===selected.id} onBack={()=>{setSelected(null);setReplyTicketId(null);}} onAction={action} onContinueChange={ticket=>setChangeModal(ticket)} delivery={canReceiveCredentials(selected,profile)?credentialVault[selected.id]:undefined} onEdit={ticket=>{setEditingTicket(ticket);setModal(true);}} onDelete={deleteSqlRequest}/>:active==='Overview'?<><div className="welcome-banner"><div><p className="eyebrow">{new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric',timeZone:'Asia/Dhaka'}).format(greetingTime).toUpperCase()} <span className="live-dot"/> {role.toUpperCase()} WORKSPACE</p><h1>{timeGreeting(greetingTime)}, {displayName}</h1><p className="welcome-audit-note"><Icon name="clock" size={13}/>All decisions and queries are logged on each ticket.</p></div>{['IT','CITO'].includes(role)&&<OperationsFinder users={users} requests={requests.filter(request=>canViewChange(request,profile))} onViewAccess={setFinderProfile} onOpenRequest={setSelected}/>}<div className="banner-art" aria-hidden="true"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-shield"><Icon name="users" size={28}/></div></div></div>{isOperationsRole?<div className="metrics-grid operations-metrics">{operationMetricRows.map((keys,index)=><div key={index} className="metrics-grid operations-metric-row" style={{'--metric-columns':keys.filter(key=>operationCards.some(card=>card.key===key)).length}}>{keys.map(key=>operationCards.find(card=>card.key===key)).filter(Boolean).map(card=><Metric key={card.key} label={card.label} value={card.value} note={card.note} icon={card.icon} tone={card.tone} selected={selectedOperation.key===card.key} onClick={()=>{setOperationsMetric(card.key);setFilter('All');setSearch('');}}/>)}</div>)}</div>:(<div className="metrics-grid"><Metric label="My active access" value={myAccessCount} note="Recorded systems and services" icon="grid" onClick={()=>setActive('My access')}/><Metric label={role==='User'?'Pending requests':'Awaiting my review'} value={role==='User'?myPendingCount:pendingApprovalRequests.length} note="Needs attention" icon="clock" tone="amber" onClick={()=>{setFilter('Pending');setActive(role==='User'?'My requests':'Approvals');}}/><Metric label="In progress" value={myInProgressCount} note="My requests under review or processing" icon="inbox" tone="violet" onClick={()=>setActive('My requests')}/><Metric label="Total requests created" value={myRequests.length} note="All requests you submitted" icon="check" tone="green" onClick={()=>setActive('My requests')}/></div>)}{!isOperationsRole&&(<section className="panel overview-request-panel"><SectionTitle eyebrow="QUICK REQUESTS" title="Start a request"><span className="dashboard-section-note">Choose a service to get started</span></SectionTitle><RequestTypeCards profile={profile} pendingChangeCount={pendingChangeCount} compact role={role} department={profile?.department} onContinue={(type,drive)=>{setRequestDrive(drive||null);if(type===CHANGE_REQUEST||type==='Branch transfer'){setSelected(null);setFilter(pendingChangeCount?'Awaiting me':'All');setSearch('');setActive(CHANGE_REQUEST);return;}setRequestType(type);setModal(true);}}/></section>)}<div className={`main-grid${personalQueryMode?' personal-query-grid':''}`}><OverviewRequestQueue key={`${profile.employeeId}:${operationsMetric}`} rows={isOperationsRole?selectedOperation.rows.filter(ticket=>`${ticket.id} ${ticket.name} ${requestTypeLabel(ticket.action)} ${ticket.system} ${ticket.branch}`.toLowerCase().includes(search.toLowerCase())):scopedRequests} filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} eyebrow={role==='User'?'YOUR ACTIVITY':'WORK QUEUE'} title={isOperationsRole?selectedOperation.label:role==='User'?'Recent requests':'Requests needing attention'} onViewQueue={()=>{if(isOperationsRole){setOperationsMetric(selectedOperation.key);setFilter('All');setSearch('');}setActive(role==='User'?'My requests':'Approvals');}} renderRows={rows=>personalQueryMode?<PersonalQueryThreads rows={rows} mode={personalQueryMode} profile={profile} users={users} onOpen={setSelected} onReply={replyToPersonalQuery}/>:<RequestRows rows={rows} onOpen={setSelected}/>}/>{!personalQueryMode&&<aside className="right-rail"><QueryInbox requests={requests.filter(request=>canViewChange(request,profile))} profile={profile} onOpen={(ticket,reply=false)=>{setReplyTicketId(reply?ticket.id:null);setSelected(ticket);}}/></aside>}</div></>:active==='Approvals'?<ApprovalsPage key={filter==='Awaiting me'?'awaiting-me':'all-approvals'} initialRange={filter==='Awaiting me'||isOperationsRole&&operationsMetric?'All time':'Today'} rows={filter==='Awaiting me'?pendingApprovalRequests:isOperationsRole&&operationsMetric?selectedOperation.rows:scopedRequests} role={role} filter={filter==='Awaiting me'?'All':filter} onFilter={setFilter} renderRows={rows=>personalQueryMode?<PersonalQueryThreads rows={rows} mode={personalQueryMode} profile={profile} users={users} onOpen={setSelected} onReply={replyToPersonalQuery}/>:<RequestRows rows={rows} onOpen={setSelected}/>}/>:active==='My access'?<MyAccess catalog={sqlCatalog} editing={accessEditorOpen} onEditAccess={()=>setAccessEditorOpen(true)} onCancelEdit={()=>setAccessEditorOpen(false)} onSaveAccess={async changes=>{await saveProfile(changes);setAccessEditorOpen(false);}} requests={requests} profile={profile} onOpen={setSelected}/>:active==='Create a request'?<SystemAccessPage profile={profile} pendingChangeCount={pendingChangeCount} department={profile?.department} role={role} onContinue={(type,drive)=>{setRequestDrive(drive||null);if(type===CHANGE_REQUEST||type==='Branch transfer'){setSelected(null);setFilter(pendingChangeCount?'Awaiting me':'All');setSearch('');setActive(CHANGE_REQUEST);return;}setRequestType(type);setModal(true);}}/>:active==='User directory'?(accessProfile?<MyAccess profile={accessProfile} requests={accessProfile.directoryRequests} onOpen={setSelected} onBack={()=>setAccessProfile(null)} readOnly/>:<UserDirectory onBack={()=>{setAccessProfile(null);setActive('Overview');}} catalog={sqlCatalog} onViewAccess={setAccessProfile}/>):active==='System Email Templates'&&canManageTemplates(role,profile)?<SystemEmailWorkspace session={apiSession}/>:active==='Acting appointments'&&canUseActingAppointments(profile)?<ActingAssignments profile={profile} write={sqlWrite} onRefresh={refreshLive}/>:active==='Approver assignments'&&(canManageApprovers(role)||hasPortalRole(profile,'IT'))?<ApproverAssignments write={sqlWrite} onRefresh={refreshLive}/>:active==='Workflow studio'&&canManageUsers(role)?<DatabaseWorkflows onBack={closeWorkflow} catalog={sqlCatalog} write={sqlWrite} onRefresh={refreshLive} notify={notify} role={role}/>:active==='Admin settings'&&canManageUsers(role)?<DatabaseAdministration onViewSlaReport={code=>{setReportInitialType(code);setSelected(null);setActive('Reports');}} currentUserId={profile.id} users={users} catalog={sqlCatalog} write={sqlWrite} onRefresh={refreshOrganization} notify={notify} role={role}/>:active==='Reports'?<Reports initialType={reportInitialType} catalog={sqlCatalog} onOpen={setSelected}/>:active==='Audit trail'&&canManageUsers(role)?<DatabaseAudit/>:active==='Joiners & transfers'?<RequestsPage title="Joiners & transfers" rows={requests.filter(ticket=>['new-user','movement','branch-transfer'].includes(ticket.typeCode))} showCreate role={role} onOpen={setSelected} onRequest={()=>setChangeModal('new')} onFilter={setFilter} filter={filter} sort={sort} onSort={setSort} notify={notify}/>:<RequestsPage title={active} rows={active===CHANGE_REQUEST?visible.filter(isChangeRequest):visible} showCreate={active!==CHANGE_REQUEST||canRequestBranchTransfer(profile)} role={role} onOpen={setSelected} onRequest={()=>active===CHANGE_REQUEST?setChangeModal('new'):setRequestChooserOpen(true)} onFilter={setFilter} filter={filter} sort={sort} onSort={setSort} notify={notify}/> }
+ </div><footer className="page-footer"><span>&copy; 2026 Information Technology Department, CBC Bangladesh. All rights reserved.</span><span><i/> CBC internal portal</span></footer></main>{requestChooserOpen&&<NewRequestModal profile={profile} pendingChangeCount={pendingChangeCount} department={profile?.department} role={role} onClose={()=>setRequestChooserOpen(false)} onContinue={(type,drive)=>{setRequestDrive(drive||null);setRequestChooserOpen(false);if(type===CHANGE_REQUEST||type==='Branch transfer'){setSelected(null);setFilter(pendingChangeCount?'Awaiting me':'All');setSearch('');setActive(CHANGE_REQUEST);return;}setEditingTicket(null);setRequestType(type);setModal(true);}}/>}{changeModal&&<TransferChangeModal key={changeModal.id||'new-change'} ticket={changeModal==='new'?null:changeModal} profile={profile} users={users} branches={branches} departments={departments} onClose={()=>setChangeModal(null)} onSubmit={submitChange}/ >}{modal&&<RequestModal key={editingTicket?.id||'new'} ticket={editingTicket} editable={Boolean(editingTicket)} onClose={()=>{setModal(false);setEditingTicket(null);}} onSubmit={submit} profile={profile} users={users} branches={branches} departments={departments} mailingGroups={mailingGroups} initialType={requestType} initialDrive={requestDrive}/ >}{finderProfile&&<div className="modal-scrim" role="presentation" onClick={()=>setFinderProfile(null)}><section className="request-modal finder-access-modal" role="dialog" aria-modal="true" aria-label={`Current access for ${finderProfile.name}`} onClick={event=>event.stopPropagation()}><header className="modal-header"><div><p className="eyebrow">CURRENT ACCESS</p><h2>{finderProfile.name}</h2><p className="modal-subtitle">{finderProfile.employeeId} / {finderProfile.department} / {finderProfile.branch}</p></div><button type="button" className="icon-button" onClick={()=>setFinderProfile(null)} aria-label="Close current access"><Icon name="close"/></button></header><MyAccess profile={users.find(user=>user.employeeId===finderProfile.employeeId)||finderProfile} readOnly/></section></div>}<>{adminDeleteTarget&&<AdminDeleteDialog {...adminDeleteTarget} write={sqlWrite} onClose={()=>setAdminDeleteTarget(null)} onDeleted={async()=>{setAdminDeleteTarget(null);setSelected(null);notify("Request deleted. Audit history retained.");await refreshLive();}}/>}</>{!selected&&<FloatingQueryChat key={profile.employeeId} profile={profile} requests={requests.filter(request=>canViewChange(request,profile))} onOpen={(ticket,reply=false)=>{setSelected(ticket);setReplyTicketId(null);if(reply)requestAnimationFrame(()=>setReplyTicketId(ticket.id));}}/>}{toast&&<div key={toastKey} className="toast" role="status" aria-live="polite" aria-atomic="true"><span><Icon name="check" size={17}/></span>{toast}</div>}</div>;
 }
 
 function RequestRows({rows,onOpen}) {
@@ -547,24 +667,308 @@ function RequestRows({rows,onOpen}) {
  }):<div className="empty-state">No requests match these filters.</div>}</div>;
 }
 function RequestsPage({title,rows,role,onOpen,onRequest,onFilter,filter,sort,onSort,notify,showCreate=true}) {return <section className="panel directory-panel requests-paginated-page"><SectionTitle eyebrow={title==='Approvals'?'REVIEW QUEUE':'REQUEST MANAGEMENT'} title={requestTypeLabel(title)}>{showCreate&&<Button icon={title==='Approvals'?'check':'plus'} onClick={title==='Approvals'?()=>notify('Showing requests assigned to your role.'):onRequest}>{title==='Approvals'?'Bulk review':title===CHANGE_REQUEST?'Initiate transfer':'New request'}</Button>}</SectionTitle><p className="directory-intro">{title==='Approvals'?`Review, query or decide requests routed to ${role}. Decisions and remarks are recorded on the ticket.`:'Search and review tickets with their current approval owner and status.'}</p><div className="table-toolbar"><div className="tabs">{['All',...(title===CHANGE_REQUEST?['Awaiting me']:[]),'Pending','In review','Query','Approved'].map(t=><button key={t} className={filter===t?'selected':''} onClick={()=>onFilter(t)}>{t}</button>)}</div><label className="sort-control">Sort <select value={sort} onChange={e=>onSort(e.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="ticket">Ticket ID</option></select></label></div><RequestPagePagination rows={rows} resetKey={`${title}:${filter}:${sort}:${rows.map(row=>row.id).join(",")}`} renderRows={pageRows=><RequestRows rows={pageRows} onOpen={onOpen}/>}/></section>;}
-function UserDirectory({users,requests,onViewAccess,onOpenRequest,onBack}) {
- const [userSearch,setUserSearch]=useState('');const [requestSearch,setRequestSearch]=useState('');const [systemFilter,setSystemFilter]=useState('All');const [requestedRoleFilter,setRequestedRoleFilter]=useState('All');const [fromDate,setFromDate]=useState('');const [toDate,setToDate]=useState('');const [sortBy,setSortBy]=useState('newest');
- const [accessSystemFilter,setAccessSystemFilter]=useState('All');const [accessRoleFilter,setAccessRoleFilter]=useState('All');const [accessBranchFilter,setAccessBranchFilter]=useState('All');const [accessDepartmentFilter,setAccessDepartmentFilter]=useState('All');const [viewingAccess,setViewingAccess]=useState(null);
- const roleCounts=roles.map(role=>({role,count:users.filter(user=>user.role===role).length})).filter(item=>item.count);
- const accessGroups=new Map();users.forEach(user=>{const access=user.access||{};const recorded=new Set();Object.entries(access.systemRoles||{}).forEach(([system,levels])=>{const roleNames=Array.isArray(levels)&&levels.length?levels:['Assigned'];roleNames.forEach(level=>{const key=`${system}|||${level}`;recorded.add(system);if(!accessGroups.has(key))accessGroups.set(key,{system,role:level,users:[]});accessGroups.get(key).users.push(user);});});[...(access.enabledSystems||[]),...(access.otherAccess||[])].forEach(system=>{if(recorded.has(system))return;const key=`${system}|||Assigned`;if(!accessGroups.has(key))accessGroups.set(key,{system,role:'Assigned',users:[]});accessGroups.get(key).users.push(user);});});
- const accessRows=[...accessGroups.values()].sort((a,b)=>a.system.localeCompare(b.system)||a.role.localeCompare(b.role));const accessSystems=[...new Set(accessRows.map(row=>row.system))].sort();const accessRoles=[...new Set(accessRows.map(row=>row.role))].sort();const accessBranches=[...new Set(users.map(user=>user.branch).filter(Boolean))].sort();const accessDepartments=[...new Set(users.map(user=>user.department).filter(Boolean))].sort();const filteredAccess=accessRows.map(row=>({...row,users:row.users.filter(user=>(accessBranchFilter==='All'||user.branch===accessBranchFilter)&&(accessDepartmentFilter==='All'||user.department===accessDepartmentFilter))})).filter(row=>row.users.length>0&&(accessSystemFilter==='All'||row.system===accessSystemFilter)&&(accessRoleFilter==='All'||row.role===accessRoleFilter));const accessUserTotal=new Set(filteredAccess.flatMap(row=>row.users.map(user=>user.employeeId))).size;const accessAssignmentTotal=filteredAccess.reduce((total,row)=>total+row.users.length,0);
- const systems=[...new Set(requests.flatMap(request=>String(request.system||'').split(',').map(system=>system.trim()).filter(Boolean)))].sort();
- const requestedRoles=[...new Set(requests.map(request=>request.role).filter(Boolean))].sort();
- const filteredRequests=requests.filter(request=>{const date=(request.createdAt||'').slice(0,10);const matchesDate=(!fromDate||date>=fromDate)&&(!toDate||date<=toDate);return matchesDate&&(systemFilter==='All'||String(request.system||'').split(',').map(value=>value.trim()).includes(systemFilter))&&(requestedRoleFilter==='All'||request.role===requestedRoleFilter)&&`${request.id} ${request.name} ${request.employeeId||''} ${requestTypeLabel(request.action)} ${request.system} ${request.role} ${request.branch}`.toLowerCase().includes(requestSearch.toLowerCase());}).sort((a,b)=>sortBy==='oldest'?(a.createdAt||'').localeCompare(b.createdAt||''):sortBy==='system'?String(a.system).localeCompare(String(b.system)):sortBy==='role'?String(a.role).localeCompare(String(b.role)):(b.createdAt||'').localeCompare(a.createdAt||''));
- const matchingUsers=users.filter(user=>`${user.name} ${user.employeeId} ${user.systemId} ${user.role} ${user.department} ${user.branch}`.toLowerCase().includes(userSearch.toLowerCase()));
- return <section className="panel directory-panel operations-directory"><SectionTitle eyebrow="SYSTEM-WIDE ACCESS" title="Users and requests"><Button type="button" variant="subtle" onClick={onBack}>Back to overview</Button></SectionTitle><p className="directory-intro">View user access records and search requests across the system. Employee ID and system ID are the same.</p><div className="role-count-summary"><article><small>Total users</small><strong>{users.length}</strong></article>{roleCounts.map(item=><article key={item.role}><small>{item.role}</small><strong>{item.count}</strong></article>)}</div><section className="operations-users"><SectionTitle eyebrow="ACCESS BREAKDOWN" title="Users by system and access role"/><p className="directory-intro">Counts show employees with each role or access assignment in each system.</p><div className="system-role-summary"><article><small>Unique users</small><strong>{accessUserTotal}</strong></article><article><small>Total system role assignments</small><strong>{accessAssignmentTotal}</strong></article></div><div className="system-role-filters"><label>System<select value={accessSystemFilter} onChange={event=>setAccessSystemFilter(event.target.value)}><option>All</option>{accessSystems.map(system=><option key={system}>{system}</option>)}</select></label><label>Access role<select value={accessRoleFilter} onChange={event=>setAccessRoleFilter(event.target.value)}><option>All</option>{accessRoles.map(accessRole=><option key={accessRole}>{accessRole}</option>)}</select></label><label>Branch<select value={accessBranchFilter} onChange={event=>setAccessBranchFilter(event.target.value)}><option>All</option>{accessBranches.map(branch=><option key={branch}>{branch}</option>)}</select></label><label>Department<select value={accessDepartmentFilter} onChange={event=>setAccessDepartmentFilter(event.target.value)}><option>All</option>{accessDepartments.map(department=><option key={department}>{department}</option>)}</select></label></div><div className="system-role-table-wrap"><table className="system-role-table"><thead><tr><th>System</th><th>Role / access</th><th>User count</th><th>Details</th></tr></thead><tbody>{filteredAccess.map(row=><tr key={`${row.system}-${row.role}`}><td>{row.system}</td><td>{row.role}</td><td><strong>{row.users.length}</strong></td><td><button type="button" className="system-role-view" onClick={()=>setViewingAccess(row)}>View users</button></td></tr>)}</tbody></table>{!filteredAccess.length&&<p className="directory-intro">No matching system access records.</p>}</div></section>{viewingAccess&&<div className="modal-scrim" role="presentation" onClick={()=>setViewingAccess(null)}><section className="request-modal system-role-modal" role="dialog" aria-modal="true" aria-labelledby="system-role-modal-title" onClick={event=>event.stopPropagation()}><header className="modal-header"><div><p className="eyebrow">{viewingAccess.system} / {viewingAccess.role}</p><h2 id="system-role-modal-title">Assigned users ({viewingAccess.users.length})</h2></div><button type="button" className="icon-button" aria-label="Close user details" onClick={()=>setViewingAccess(null)}><Icon name="close" size={16}/></button></header><p className="modal-subtitle">Employees assigned to this system role.</p><div className="system-role-user-list">{viewingAccess.users.map(user=><article key={user.employeeId}><span className="avatar avatar-blue">{user.name.split(' ').map(part=>part[0]).join('').slice(0,2).toUpperCase()}</span><div><strong>{user.name}</strong><small>{user.employeeId} | {user.role} | {user.department} | {user.branch}</small></div></article>)}</div><div className="modal-actions"><button type="button" className="button" onClick={()=>setViewingAccess(null)}>Close</button></div></section></div>}<section className="operations-users"><SectionTitle eyebrow="EMPLOYEE DIRECTORY" title="User access records"/><div className="table-toolbar"><label className="table-search"><Icon name="search" size={16}/><input value={userSearch} onChange={event=>setUserSearch(event.target.value)} placeholder="Search name, employee ID, role"/></label></div><div className="operations-user-list">{matchingUsers.map(user=><article className="operations-user-row" key={user.employeeId}><div><strong>{user.name}</strong><small>{user.employeeId} / {user.systemId} - {user.role} - {user.department} - {user.branch}</small></div><Button variant="subtle" onClick={()=>onViewAccess(user)}>View current access</Button></article>)}</div></section><section className="operations-requests"><SectionTitle eyebrow="SYSTEM REQUESTS" title={`All requests (${filteredRequests.length})`}/><div className="operations-request-filters"><label>Search<input value={requestSearch} onChange={event=>setRequestSearch(event.target.value)} placeholder="Ticket, requester, system"/></label><label>From<input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label><label>To<input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label><label>System<select value={systemFilter} onChange={event=>setSystemFilter(event.target.value)}><option>All</option>{systems.map(system=><option key={system}>{system}</option>)}</select></label><label>Requested role<select value={requestedRoleFilter} onChange={event=>setRequestedRoleFilter(event.target.value)}><option>All</option>{requestedRoles.map(requestedRole=><option key={requestedRole}>{requestedRole}</option>)}</select></label><label>Sort by<select value={sortBy} onChange={event=>setSortBy(event.target.value)}><option value="newest">Newest date</option><option value="oldest">Oldest date</option><option value="system">System A-Z</option><option value="role">Role A-Z</option></select></label><button type="button" onClick={()=>{setRequestSearch('');setSystemFilter('All');setRequestedRoleFilter('All');setFromDate('');setToDate('');setSortBy('newest');}}>Clear filters</button></div><RequestRows rows={filteredRequests} onOpen={onOpenRequest}/></section></section>;
+const directoryPageSize=10;
+async function loadDirectoryPages(path,filters,signal){
+ const items=[];
+ let page=1,total;
+ do{
+  const params=new URLSearchParams({...filters,page:String(page++),pageSize:'100'});
+  const result=await api(path+'?'+params,{signal});
+  items.push(...result.items);total=result.total;
+  if(!result.items.length)break;
+ }while(items.length<total);
+ return items;
 }
-function Reports({requests,users,onOpen}) {
- const [search,setSearch]=useState('');const [fromDate,setFromDate]=useState('');const [toDate,setToDate]=useState('');const [branchFilter,setBranchFilter]=useState('All');const [departmentFilter,setDepartmentFilter]=useState('All');const [systemFilter,setSystemFilter]=useState('All');const [roleFilter,setRoleFilter]=useState('All');const [sortBy,setSortBy]=useState('newest');
- const departmentFor=request=>request.department||request.resetDetails?.department||request.newUserDetails?.department||request.transferDetails?.department||request.batchDetails?.people?.[0]?.department||users.find(user=>user.employeeId===(request.requesterId||request.employeeId)||user.name===request.name)?.department||'Unspecified';
- const systemRolesFor=request=>{const entries=[];const add=(system,role=request.role)=>{if(system&&!entries.some(entry=>entry.system===system&&entry.role===(role||'Requested access')))entries.push({system,role:role||'Requested access'});};const addPeople=people=>(people||[]).forEach(person=>(person.requestedSystems||person.systems||[]).forEach(item=>add(item.system,item.role)));addPeople(request.transferDetails?.people);addPeople(request.newUserDetails?.people);addPeople(request.batchDetails?.people);(request.resetDetails?.systems||[]).forEach(system=>add(system,request.role));(request.deactivationDetails?.systems||[]).forEach(system=>add(system,request.role));if(!entries.length)String(request.system||'').split(',').map(value=>value.trim()).filter(Boolean).forEach(system=>add(system,request.role));return entries;};
- const systems=[...new Set(requests.flatMap(request=>systemRolesFor(request).map(entry=>entry.system)))].sort();const branches=[...new Set(requests.map(request=>request.branch).filter(Boolean))].sort();const departments=[...new Set(requests.map(departmentFor))].sort();const requestedRoles=[...new Set(requests.flatMap(request=>systemRolesFor(request).map(entry=>entry.role)))].sort();
- const filtered=requests.filter(request=>{const date=(request.createdAt||'').slice(0,10);const department=departmentFor(request);const entries=systemRolesFor(request);const matchingEntries=entries.filter(entry=>(systemFilter==='All'||entry.system===systemFilter)&&(roleFilter==='All'||entry.role===roleFilter));const haystack=`${request.id} ${request.name} ${request.requesterId||''} ${requestTypeLabel(request.action)} ${entries.map(entry=>`${entry.system} ${entry.role}`).join(' ')} ${request.branch} ${department} ${request.state}`.toLowerCase();return (!fromDate||date>=fromDate)&&(!toDate||date<=toDate)&&(branchFilter==='All'||request.branch===branchFilter)&&(departmentFilter==='All'||department===departmentFilter)&&matchingEntries.length>0&&haystack.includes(search.trim().toLowerCase());}).sort((a,b)=>sortBy==='oldest'?(a.createdAt||'').localeCompare(b.createdAt||''):sortBy==='requester'?String(a.name).localeCompare(String(b.name)):sortBy==='system'?String(a.system).localeCompare(String(b.system)):sortBy==='role'?String(a.role).localeCompare(String(b.role)):(b.createdAt||'').localeCompare(a.createdAt||''));
- return <section className="panel directory-panel report-page"><SectionTitle eyebrow="INSIGHTS" title="Reports & exports"><Button icon="arrow" onClick={()=>window.print()}>Export report</Button></SectionTitle><p className="directory-intro">Search, filter, and inspect request activity by date, organization, system, and access role.</p><div className="metrics-grid report-metrics"><Metric label="Requests this month" value={requests.length+126} note="Across all workflows" icon="inbox"/><Metric label="Average approval time" value="1.8 d" note="Down 0.3 days this month" icon="clock" tone="green"/><Metric label="Open queries" value="12" note="Awaiting requester response" icon="search" tone="amber"/><Metric label="SLA met" value="94%" note="Target: 90%" icon="check" tone="violet"/></div><div className="report-bars">{[['New ID creation',76],['Access upgrade',59],['ID reset',43],['Email services',34],['Branch transfer',22]].map(([label,value])=><div key={label}><span>{label}</span><i><b style={{width:`${value}%`}}/></i><strong>{value}</strong></div>)}</div><section className="report-records"><SectionTitle eyebrow="REQUEST DATA" title={`Individual requests (${filtered.length})`}/><div className="report-filters"><label className="report-search">Search<input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Ticket, requester, or request type"/></label><label>From<input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label><label>To<input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label><label>Branch<select value={branchFilter} onChange={event=>setBranchFilter(event.target.value)}><option>All</option>{branches.map(value=><option key={value}>{value}</option>)}</select></label><label>Department<select value={departmentFilter} onChange={event=>setDepartmentFilter(event.target.value)}><option>All</option>{departments.map(value=><option key={value}>{value}</option>)}</select></label><label>System<select value={systemFilter} onChange={event=>setSystemFilter(event.target.value)}><option>All</option>{systems.map(value=><option key={value}>{value}</option>)}</select></label><label>System role<select value={roleFilter} onChange={event=>setRoleFilter(event.target.value)}><option>All</option>{requestedRoles.map(value=><option key={value}>{value}</option>)}</select></label><label>Sort by<select value={sortBy} onChange={event=>setSortBy(event.target.value)}><option value="newest">Newest date</option><option value="oldest">Oldest date</option><option value="requester">Requester A-Z</option><option value="system">System A-Z</option><option value="role">Role A-Z</option></select></label><button type="button" onClick={()=>{setSearch('');setFromDate('');setToDate('');setBranchFilter('All');setDepartmentFilter('All');setSystemFilter('All');setRoleFilter('All');setSortBy('newest');}}>Clear filters</button></div><div className="report-table-wrap"><table className="report-table"><thead><tr><th>Request / requester</th><th>Date</th><th>Branch</th><th>Department</th><th>System</th><th>System role</th><th>Status</th></tr></thead><tbody>{filtered.map(request=><tr key={request.id} onClick={()=>onOpen(request)} tabIndex={0} onKeyDown={event=>event.key==='Enter'&&onOpen(request)}><td><strong>{request.id}</strong><small>{request.name} · {requestTypeLabel(request.action)}</small></td><td>{request.createdAt?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Dhaka'}).format(new Date(request.createdAt)):request.date}</td><td>{request.branch||'—'}</td><td>{departmentFor(request)}</td><td>{systemRolesFor(request).map(entry=>entry.system).join(', ')}</td><td>{systemRolesFor(request).map(entry=>entry.role).join(', ')}</td><td><Status>{requestStatusLabel(request)}</Status></td></tr>)}</tbody></table>{!filtered.length&&<p className="empty-state">No requests match these report filters.</p>}</div></section></section>;
+function useDirectoryPage(path,filters,enabled=true,withSummary=false){
+ const query=new URLSearchParams(Object.entries(filters).filter(([,value])=>value&&value!=='All')).toString();
+ const pageKey=path+'?'+query;
+ const summaryParams=new URLSearchParams(query);
+ summaryParams.delete('slaKind');summaryParams.delete('slaOutcome');summaryParams.delete('sort');
+ const summaryKey=summaryParams.toString();
+ const [position,setPosition]=useState({query:pageKey,page:1});
+ const page=position.query===pageKey?position.page:1;
+ const [result,setResult]=useState(null),[attempt,setAttempt]=useState(0);
+ const summaryCache=useRef(null);
+ const key=`${pageKey}:${page}:${attempt}`;
+ useEffect(()=>{
+  if(!enabled)return;
+  const controller=new AbortController();
+  setPosition(current=>current.query===pageKey?current:{query:pageKey,page:1});
+  const params=new URLSearchParams(query);
+  params.set('page',String(page));params.set('pageSize',String(directoryPageSize));
+  if(withSummary&&summaryCache.current?.key!==summaryKey)params.set('summary','1');
+  const timer=setTimeout(()=>{
+   api(path+'?'+params,{signal:controller.signal})
+    .then(data=>{
+     if(controller.signal.aborted)return;
+     if(data.summary)summaryCache.current={key:summaryKey,summary:data.summary};
+     setResult({key,data});
+    })
+    .catch(error=>{if(!controller.signal.aborted)setResult({key,error:error.message});});
+  },params.get('search')?250:0);
+  return()=>{clearTimeout(timer);controller.abort();};
+ },[enabled,key,path,withSummary,summaryKey]);
+ return {page,summary:summaryCache.current?.key===summaryKey?summaryCache.current.summary:null,setPage:value=>setPosition({query:pageKey,page:value}),retry:()=>setAttempt(value=>value+1),...(result?.key===key?result:{})};
+}
+function DirectoryPager({list,label}){
+ if(!list.data)return null;
+ const total=list.data.total;
+ const pages=Math.max(1,Math.ceil(total/directoryPageSize));
+ return <nav className="queue-pagination directory-pagination" aria-label={label}>
+  <span>{total?<>{Math.min(total,(list.page-1)*directoryPageSize+1)}&ndash;{Math.min(total,list.page*directoryPageSize)} of {total}</>:'0 results'}</span>
+  <div className="directory-pagination-controls"><button type="button" aria-label="Previous page" disabled={list.page===1} onClick={()=>list.setPage(list.page-1)}><Icon name="chevron" className="queue-prev" size={14}/></button><span>Page {list.page} of {pages}</span><button type="button" aria-label="Next page" disabled={list.page>=pages} onClick={()=>list.setPage(list.page+1)}><Icon name="chevron" size={14}/></button></div>
+ </nav>;
+}
+function DirectoryPageState({list,label}){
+ return list.error?<p role="alert">{list.error} <Button type="button" variant="subtle" onClick={list.retry}>Retry</Button></p>:!list.data?<LoadingRows count={3} label={label}/>:null;
+}
+function UserDirectory({catalog,onViewAccess,onBack}) {
+ const [directoryTab,setDirectoryTab]=useState('employees');
+ const [viewingRole,setViewingRole]=useState(null);
+ const [rolePage,setRolePage]=useState(1);
+ const roleDialog=useRef(null);
+ useEffect(()=>{
+  const dialog=roleDialog.current;
+  if(viewingRole&&dialog&&!dialog.open)dialog.showModal();
+ },[viewingRole]);
+ const directoryAction=useRef(null);
+ const breakdownAction=useRef(null);
+ useEffect(()=>()=>{directoryAction.current?.abort();breakdownAction.current?.abort();},[]);
+ const [userSearch,setUserSearch]=useState('');
+ const [accessSystemFilter,setAccessSystemFilter]=useState('All');const [accessRoleFilter,setAccessRoleFilter]=useState('All');const [accessBranchFilter,setAccessBranchFilter]=useState('All');const [accessDepartmentFilter,setAccessDepartmentFilter]=useState('All');
+ const [breakdown,setBreakdown]=useState(null),[breakdownBusy,setBreakdownBusy]=useState(false),[breakdownError,setBreakdownError]=useState('');
+ const users=breakdown||[];
+ const loadBreakdown=async()=>{
+  const controller=new AbortController();
+  breakdownAction.current=controller;
+  setBreakdownBusy(true);setBreakdownError('');
+  try{
+   const directory=await loadDirectoryPages('/users',{},controller.signal);
+   const detailed=[];
+   for(let index=0;index<directory.length;index+=8){
+    detailed.push(...await Promise.all(directory.slice(index,index+8).map(async user=>({...user,access:accessInventory(await api('/users/'+user.id+'/access',{signal:controller.signal}),catalog)}))));
+   }
+   if(!controller.signal.aborted)setBreakdown(detailed);
+  }catch(error){if(!controller.signal.aborted)setBreakdownError(error.message);}
+  finally{if(!controller.signal.aborted)setBreakdownBusy(false);}
+ };
+ const [roleSummary,setRoleSummary]=useState(null),[summaryError,setSummaryError]=useState(''),[summaryAttempt,setSummaryAttempt]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  setSummaryError('');
+  api('/users/role-counts',{signal:controller.signal})
+   .then(data=>{if(!controller.signal.aborted)setRoleSummary(data.items);})
+   .catch(error=>{if(!controller.signal.aborted)setSummaryError(error.message);});
+  return()=>controller.abort();
+ },[summaryAttempt]);
+ const roleCounts=[...(roleSummary||[])].sort((a,b)=>roles.indexOf(a.Role)-roles.indexOf(b.Role));
+ const totalUsers=roleCounts.reduce((sum,item)=>sum+item.Total,0);
+ const accessGroups=new Map();users.forEach(user=>{const access=user.access||{};const recorded=new Set();Object.entries(access.systemRoles||{}).forEach(([system,levels])=>{const roleNames=Array.isArray(levels)&&levels.length?levels:['Assigned'];roleNames.forEach(level=>{const key=`${system}|||${level}`;recorded.add(system);if(!accessGroups.has(key))accessGroups.set(key,{system,role:level,users:[]});accessGroups.get(key).users.push(user);});});[...(access.enabledSystems||[]),...(access.otherAccess||[])].forEach(system=>{if(recorded.has(system))return;const key=`${system}|||Assigned`;if(!accessGroups.has(key))accessGroups.set(key,{system,role:'Assigned',users:[]});accessGroups.get(key).users.push(user);});});
+ const accessRows=[...accessGroups.values()].filter(row=>row.system!=='Wi-Fi Access').sort((a,b)=>a.system.localeCompare(b.system)||a.role.localeCompare(b.role));const accessSystems=[...new Set(accessRows.map(row=>row.system))].sort();const accessRoles=[...new Set(accessRows.map(row=>row.role))].sort();const accessBranches=[...new Set(users.map(user=>user.branch).filter(Boolean))].sort();const accessDepartments=[...new Set(users.map(user=>user.department).filter(Boolean))].sort();const filteredAccess=accessRows.map(row=>({...row,users:row.users.filter(user=>(accessBranchFilter==='All'||user.branch===accessBranchFilter)&&(accessDepartmentFilter==='All'||user.department===accessDepartmentFilter))})).filter(row=>row.users.length>0&&(accessSystemFilter==='All'||row.system===accessSystemFilter)&&(accessRoleFilter==='All'||row.role===accessRoleFilter));const accessUserTotal=new Set(filteredAccess.flatMap(row=>row.users.map(user=>user.employeeId))).size;const accessAssignmentTotal=filteredAccess.reduce((total,row)=>total+row.users.length,0);
+ const accessBySystem=new Map();
+ for(const row of filteredAccess){
+  if(!accessBySystem.has(row.system))accessBySystem.set(row.system,[]);
+  accessBySystem.get(row.system).push(row);
+ }
+ const [employeeRole,setEmployeeRole]=useState('');
+ const [employeeBranch,setEmployeeBranch]=useState(''),[employeeDepartment,setEmployeeDepartment]=useState('');
+ const employeePage=useDirectoryPage('/users',{search:userSearch.trim(),role:employeeRole,branchId:employeeBranch,departmentId:employeeDepartment},directoryTab==='employees');
+ const [openingUser,setOpeningUser]=useState(null),[accessError,setAccessError]=useState('');
+ const viewUser=async user=>{
+  const controller=new AbortController();
+  directoryAction.current=controller;
+  setOpeningUser(user.id);setAccessError('');
+  try{
+   const [inventory,tickets]=await Promise.all([
+    api('/users/'+user.id+'/access',{signal:controller.signal}),
+    loadDirectoryPages('/requests',{scope:'visible',requesterId:user.id},controller.signal)
+   ]);
+   if(!controller.signal.aborted)onViewAccess({...user,systemId:user.employeeId,designation:catalog.organizations.find(row=>row.Id===user.designationId)?.Name||'',access:accessInventory(inventory,catalog),directoryRequests:tickets.map(row=>requestListItem(row))});
+  }catch(error){if(!controller.signal.aborted)setAccessError(error.message);}
+  finally{if(!controller.signal.aborted)setOpeningUser(null);}
+ };
+ return <section className="panel directory-panel operations-directory"><SectionTitle eyebrow="SYSTEM-WIDE ACCESS" title="Users and requests"><Button type="button" variant="subtle" onClick={onBack}>Back to overview</Button></SectionTitle><p className="directory-intro">View user access records and search requests across the system. Employee ID and system ID are the same.</p><div className="directory-section-tabs" role="group" aria-label="User directory sections">
+  <button type="button" aria-pressed={directoryTab==='employees'} onClick={()=>setDirectoryTab('employees')}><Icon name="users" size={17}/>User access records</button>
+  <button type="button" aria-pressed={directoryTab==='breakdown'} onClick={()=>{setDirectoryTab('breakdown');if(!breakdown&&!breakdownBusy&&!breakdownError)loadBreakdown();}}><Icon name="grid" size={17}/>Users by system and access role</button>
+  <button type="button" aria-pressed={directoryTab==='groups'} onClick={()=>setDirectoryTab('groups')}><Icon name="mail" size={17}/>Group List</button>
+ </div>
+ {directoryTab==='employees'&&<section className="operations-users directory-employees"><SectionTitle eyebrow="EMPLOYEE DIRECTORY" title="User access records"/>{summaryError?<p role="alert">{summaryError} <Button type="button" variant="subtle" onClick={()=>setSummaryAttempt(value=>value+1)}>Retry counts</Button></p>:
+ <div className="role-count-summary" role="group" aria-label="Filter employee records by registered role">
+  <button type="button" aria-pressed={!employeeRole} onClick={()=>{setEmployeeRole('');setDirectoryTab('employees');}}><small>Total users</small>{roleSummary?<strong>{totalUsers}</strong>:<span className="uidms-placeholder directory-count-placeholder" role="status" aria-label="Loading user counts"/>}</button>
+  {roleCounts.map(item=><button type="button" key={item.Role} aria-pressed={employeeRole===item.Role} onClick={()=>{setEmployeeRole(item.Role);setDirectoryTab('employees');}}><small>{item.Role}</small><strong>{item.Total}</strong></button>)}
+ </div>}<div className="table-toolbar"><label className="table-search"><Icon name="search" size={16}/><input value={userSearch} onChange={event=>setUserSearch(event.target.value)} placeholder="Search name, employee ID, role" aria-label="Search employees"/></label>
+ <label className="directory-employee-filter">Branch<select value={employeeBranch} onChange={event=>setEmployeeBranch(event.target.value)}><option value="">All branches</option>{catalog.organizations.filter(row=>row.Kind==='branch').map(row=><option key={row.Id} value={row.Id}>{row.Name}</option>)}</select></label>
+ <label className="directory-employee-filter">Department<select value={employeeDepartment} onChange={event=>setEmployeeDepartment(event.target.value)}><option value="">All departments</option>{catalog.organizations.filter(row=>row.Kind==='department').map(row=><option key={row.Id} value={row.Id}>{row.Name}</option>)}</select></label>
+ </div><DirectoryPageState list={employeePage} label="Loading employees"/>{accessError&&<p role="alert">{accessError}</p>}<div className="operations-user-list">{employeePage.data?.items.map(user=><article className="operations-user-row" key={user.employeeId}><div><strong>{user.name}</strong><small>{user.employeeId} - {user.role} - {user.department} - {user.branch}</small></div><Button variant="subtle" disabled={Boolean(openingUser)} onClick={()=>viewUser(user)}>{openingUser===user.id?'Loading access?':'View current access'}</Button></article>)}{employeePage.data?.items.length===0&&<p>No matching employees.</p>}</div><DirectoryPager list={employeePage} label="Employee pages"/></section>}{directoryTab==='breakdown'&&<>{!breakdown&&<section className="operations-users directory-access-breakdown"><SectionTitle eyebrow="ACCESS BREAKDOWN" title="Users by system and access role"><Button type="button" variant="subtle" disabled={breakdownBusy} onClick={loadBreakdown}>{breakdownBusy?'Loading breakdown?':'Load access breakdown'}</Button></SectionTitle>{breakdownError&&<p role="alert">{breakdownError}</p>}</section>}{breakdown&&<section className="operations-users directory-access-breakdown"><SectionTitle eyebrow="ACCESS BREAKDOWN" title="Users by system and access role"/><p className="directory-intro">Counts show employees with each role or access assignment in each system.</p><div className="system-role-summary"><article><span className="breakdown-metric-icon"><Icon name="users" size={18}/></span><div><small>Unique users</small><strong>{accessUserTotal}</strong></div></article><article><span className="breakdown-metric-icon"><Icon name="grid" size={18}/></span><div><small>System role assignments</small><strong>{accessAssignmentTotal}</strong></div></article></div><div className="system-role-filters"><label>System<select value={accessSystemFilter} onChange={event=>setAccessSystemFilter(event.target.value)}><option>All</option>{accessSystems.map(system=><option key={system}>{system}</option>)}</select></label><label>Access role<select value={accessRoleFilter} onChange={event=>setAccessRoleFilter(event.target.value)}><option>All</option>{accessRoles.map(accessRole=><option key={accessRole}>{accessRole}</option>)}</select></label><label>Branch<select value={accessBranchFilter} onChange={event=>setAccessBranchFilter(event.target.value)}><option>All</option>{accessBranches.map(branch=><option key={branch}>{branch}</option>)}</select></label><label>Department<select value={accessDepartmentFilter} onChange={event=>setAccessDepartmentFilter(event.target.value)}><option>All</option>{accessDepartments.map(department=><option key={department}>{department}</option>)}</select></label></div><div className="directory-system-list">
+  {[...accessBySystem].map(([system,assignments])=>{
+   const userCount=new Set(assignments.flatMap(row=>row.users.map(user=>user.employeeId))).size;
+   return <details className="directory-system" key={system}>
+    <summary><Icon name="chevron" size={15}/><strong>{system}</strong><span>{assignments.length} {assignments.length===1?'role':'roles'} &middot; {userCount} {userCount===1?'user':'users'}</span></summary>
+    <div className="directory-system-roles">
+     {assignments.map(row=><section key={row.role} className="directory-system-role">
+      <h3>{row.role} <span>{row.users.length}</span></h3>
+      <button type="button" className="system-role-view" aria-haspopup="dialog" aria-label={`View users for ${system}, ${row.role}`} onClick={()=>{setRolePage(1);setViewingRole(row);}}>View users</button>
+     </section>)}
+    </div>
+   </details>;
+  })}
+  {!accessBySystem.size&&<p className="directory-intro">No matching system access records.</p>}
+ </div>
+ {viewingRole&&<dialog ref={roleDialog} className="directory-role-dialog" aria-labelledby="directory-role-dialog-title" onClose={()=>setViewingRole(null)}>
+  <header className="directory-role-dialog-heading">
+   <div><p>{viewingRole.system} &middot; {viewingRole.role}</p><h2 id="directory-role-dialog-title">Assigned users ({viewingRole.users.length})</h2></div>
+   <button type="button" className="icon-button" aria-label="Close assigned users" onClick={()=>roleDialog.current.close()}><Icon name="close" size={18}/></button>
+  </header>
+  <ul className="directory-role-dialog-users">{viewingRole.users.slice((rolePage-1)*directoryPageSize,rolePage*directoryPageSize).map(user=><li key={user.employeeId}><strong>{user.name}</strong><small>{[user.employeeId,user.role,user.department,user.branch].filter(Boolean).join(' \u00b7 ')}</small></li>)}</ul>
+  {viewingRole.users.length>directoryPageSize&&<DirectoryPager list={{data:{total:viewingRole.users.length},page:rolePage,setPage:setRolePage}} label="Assigned user pages"/>}
+ </dialog>}
+ </section>}</>}
+ {directoryTab==='groups'&&<AccessRosterReport kind="groups"/>}</section>;
+}
+function Reports({catalog,onOpen,initialType}){
+ const [tab,setTab]=useState('requests');
+ const [requestView,setRequestView]=useState('analytics');
+ return <section className="report-page report-tabs-shell" aria-label="Reports and exports">
+  <div className="directory-section-tabs report-section-tabs" role="group" aria-label="Report sections">
+   <button type="button" aria-pressed={tab==='requests'} onClick={()=>setTab('requests')}><Icon name="inbox" size={17}/>User ID Requests</button>
+   <button type="button" aria-pressed={tab==='access'} onClick={()=>setTab('access')}><Icon name="users" size={17}/>User Access</button>
+  </div>
+  {tab==='requests'&&<div className="access-report-switch" role="group" aria-label="User ID request reports">
+   <button type="button" aria-pressed={requestView==='analytics'} onClick={()=>setRequestView('analytics')}>Request analytics</button>
+   <button type="button" aria-pressed={requestView==='groups'} onClick={()=>setRequestView('groups')}>Group List</button>
+  </div>}
+  <div hidden={tab!=='requests'||requestView!=='analytics'}><RequestReports catalog={catalog} onOpen={onOpen} initialType={initialType} active={tab==='requests'&&requestView==='analytics'}/></div>
+  {tab==='requests'&&requestView==='groups'&&<AccessRosterReport kind="groups"/>}
+  {tab==='access'&&<SystemAccessReports systems={catalog.systems}/>}
+ </section>;
+}
+
+const accessReportKinds=[
+ ['systems','System access'],['groups','Mailing group list'],['deletion','Employee ID deletion list'],
+ ['pending-email','Pending email users'],['pending-approval','Requests pending approval']
+];
+
+function AccessReportTable({rows,label}){
+ return <>
+  <DirectoryPageState list={rows} label={'Loading '+label.toLowerCase()}/>
+  {rows.data&&<div className="report-records">
+   <div className="report-table-wrap"><table className="report-table">
+    <thead><tr>{rows.data.columns.map(([key,heading])=><th key={key} scope="col">{heading}</th>)}</tr></thead>
+    <tbody>{rows.data.items.map((row,index)=><tr key={(rows.page-1)*directoryPageSize+index}>
+     {rows.data.columns.map(([key])=><td key={key}>{key==='Serial'?(rows.page-1)*directoryPageSize+index+1:row[key]||'\u2014'}</td>)}
+    </tr>)}</tbody>
+   </table></div>
+   {!rows.data.items.length&&<p className="empty-state">No records for this selection.</p>}
+   <DirectoryPager list={rows} label={label+' pages'}/>
+  </div>}
+ </>;
+}
+
+function AccessRosterReport({kind}){
+ const [search,setSearch]=useState('');
+ const label=accessReportKinds.find(([value])=>value===kind)[1];
+ const rows=useDirectoryPage('/reports/access-rosters/'+kind,{search:search.trim()});
+ return <section className="panel directory-panel system-access-report access-roster-report">
+  <SectionTitle eyebrow="ACCESS INVENTORY" title={label}/>
+  <div className="access-roster-controls">
+   <label>Search <input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search this list"/></label>
+   <SystemAccessExport roster={kind} search={search.trim()}/>
+  </div>
+  <AccessReportTable rows={rows} label={label}/>
+ </section>;
+}
+
+const accessTemplates=[['creation','New ID Creation'],['updates','User Role Update'],['deactivation','User Deactivation'],['delays','Delay in Process (SLA Breaches)']];
+const accessPeriods=[['month','Monthly'],['quarter','Quarterly'],['half-year','Half-yearly'],['year','Yearly'],['previous-year','Previous year']];
+
+function AccessReportTemplates(){
+ const [template,setTemplate]=useState('creation'),[period,setPeriod]=useState('year'),[part,setPart]=useState(1);
+ const [ticketSearch,setTicketSearch]=useState('');
+ const currentYear=Number(new Intl.DateTimeFormat('en',{timeZone:'Asia/Dhaka',year:'numeric'}).format(new Date()));
+ const [year,setYear]=useState(String(currentYear));
+ const parts={month:Array.from({length:12},(_,index)=>new Intl.DateTimeFormat('en',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,index,1)))),
+  quarter:['Q1 (Jan–Mar)','Q2 (Apr–Jun)','Q3 (Jul–Sep)','Q4 (Oct–Dec)'],'half-year':['January–June','July–December']}[period];
+ const filters={period,year:period==='previous-year'?'':year,part:parts?part:'',search:ticketSearch.trim()};
+ const validYear=period==='previous-year'||Number.isInteger(Number(year))&&Number(year)>=1900&&Number(year)<=currentYear;
+ const rows=useDirectoryPage('/reports/access-templates/'+template,filters,validYear);
+ const title=accessTemplates.find(([key])=>key===template)[1];
+ return <section className="panel directory-panel system-access-report access-template-report">
+  <SectionTitle title="Report Templates"/>
+  <div className="access-report-switch" role="group" aria-label="Report template">
+   {accessTemplates.map(([key,label])=><button type="button" key={key} aria-pressed={template===key} onClick={()=>setTemplate(key)}>{label}</button>)}
+  </div>
+  <div className="access-template-controls">
+   <label>Ticket ID<input type="search" value={ticketSearch} onChange={event=>setTicketSearch(event.target.value)} maxLength={40} placeholder="Search by ticket ID"/></label>
+   <label>Period<select value={period} onChange={event=>{setPeriod(event.target.value);setPart(1);}}>
+    {accessPeriods.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+   </select></label>
+   {period==='previous-year'?<span className="access-template-year">{currentYear-1}</span>:<label>Year<input type="number" min="1900" max={currentYear} step="1" value={year} onChange={event=>setYear(event.target.value)}/></label>}
+   {parts&&<label>{period==='month'?'Month':period==='quarter'?'Quarter':'Half'}<select value={part} onChange={event=>setPart(Number(event.target.value))}>
+    {parts.map((label,index)=><option key={label} value={index+1}>{label}</option>)}
+   </select></label>}
+   <SystemAccessExport key={template} template={template} periodFilters={filters} disabled={!validYear}/>
+  </div>
+  <p className="directory-intro">Periods use the request creation date. Dates show Dhaka time. HO Processed Time runs from the last processing email marked sent to ticket closure.</p>
+  {validYear&&<AccessReportTable rows={rows} label={title}/>}
+ </section>;
+}
+
+function SystemAccessReports({systems}){
+ const [kind,setKind]=useState('systems'),[systemId,setSystemId]=useState('');
+ const rows=useDirectoryPage('/reports/system-access',{systemId},kind==='systems');
+ return <>
+  <div className="access-report-switch" role="group" aria-label="User access report type">
+   {accessReportKinds.map(([value,label])=><button type="button" key={value} aria-pressed={kind===value} onClick={()=>setKind(value)}>{label}</button>)}
+   <button type="button" aria-pressed={kind==='templates'} onClick={()=>setKind('templates')}>Report Templates</button>
+  </div>
+  {kind==='systems'?<section className="panel directory-panel report-page system-access-report">
+   <SectionTitle eyebrow="ACCESS INVENTORY" title="System users"/>
+   <p className="directory-intro">Preview or export one system or all systems.</p>
+   <SystemAccessExport systems={systems} selected={systemId} onSelect={setSystemId}/>
+   <AccessReportTable rows={rows} label="System users"/>
+  </section>:kind==='templates'?<AccessReportTemplates/>:<AccessRosterReport key={kind} kind={kind}/>}
+ </>;
+}
+
+function RequestReports({catalog,onOpen,initialType,active}) {
+ const [search,setSearch]=useState('');const [fromDate,setFromDate]=useState('');const [toDate,setToDate]=useState('');const [branchFilter,setBranchFilter]=useState('');const [departmentFilter,setDepartmentFilter]=useState('');const [systemFilter,setSystemFilter]=useState('');const [roleFilter,setRoleFilter]=useState('');const [sortBy,setSortBy]=useState('newest');
+ const [requestType,setRequestType]=useState(initialType),[slaDrill,setSlaDrill]=useState(null);
+ const recordsRef=useRef(null),scrollToResults=useRef(false);
+ const drillIntoSla=(kind,outcome)=>{scrollToResults.current=true;setSlaDrill({kind,outcome});};
+ const invalidRange=Boolean(fromDate&&toDate&&fromDate>toDate);
+ const query={scope:'visible',includeReport:'1',search:search.trim(),from:fromDate,to:toDate,branchId:branchFilter,departmentId:departmentFilter,systemId:systemFilter,requestedRole:roleFilter,sort:sortBy,requestType,slaKind:slaDrill?.kind,slaOutcome:slaDrill?.outcome};
+ const list=useDirectoryPage('/requests',query,active&&!invalidRange,true);
+ useEffect(()=>{
+  if(scrollToResults.current&&list.data){
+   scrollToResults.current=false;
+   recordsRef.current?.scrollIntoView({block:'start'});
+  }
+ },[slaDrill,list.data]);
+ const departmentFor=request=>request.department||request.resetDetails?.department||request.newUserDetails?.department||request.transferDetails?.department||request.batchDetails?.people?.[0]?.department||'Unspecified';
+ const systemRolesFor=request=>{if(request.reportAccess?.length)return request.reportAccess.map(entry=>({...entry,role:entry.role||'Requested access'}));const entries=[];const add=(system,role=request.role)=>{if(system&&!entries.some(entry=>entry.system===system&&entry.role===(role||'Requested access')))entries.push({system,role:role||'Requested access'});};const addPeople=people=>(people||[]).forEach(person=>(person.requestedSystems||person.systems||[]).forEach(item=>add(item.system,item.role)));addPeople(request.transferDetails?.people);addPeople(request.newUserDetails?.people);addPeople(request.batchDetails?.people);(request.resetDetails?.systems||[]).forEach(system=>add(system,request.role));(request.deactivationDetails?.systems||[]).forEach(system=>add(system,request.role));if(!entries.length)String(request.system||'').split(',').map(value=>value.trim()).filter(Boolean).forEach(system=>add(system,request.role));return entries;};
+ const systems=catalog.systems;
+ const branches=catalog.organizations.filter(row=>row.Kind==='branch');
+ const departments=catalog.organizations.filter(row=>row.Kind==='department');
+ const requestedRoles=[...new Set(['Requested access',...catalog.systemRoles.map(row=>row.Name)])].sort();
+ const metrics=list.summary?formatReportSummary(list.summary):null;
+ const visibleRows=list.data?.items.map(row=>requestListItem(row))||[];
+ return <section className="panel directory-panel report-page"><SectionTitle eyebrow="INSIGHTS" title="Reports & exports"><SystemAccessExport requestFilters={query} disabled={!list.data||invalidRange}/></SectionTitle><p className="directory-intro">Search, filter, and inspect request activity by date, organization, system, and access role.</p><div className="report-workspace"><aside className="report-filter-panel" aria-labelledby="report-filters-title"><h3 id="report-filters-title">Filters &amp; sorting</h3><div className="report-filters"><label className="report-search">Search<input value={search} onChange={event=>setSearch(event.target.value)} type="search" maxLength={100} placeholder="Ticket, requester, or request type"/></label><label>From<input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label><label>To<input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label><label>Branch<select value={branchFilter} onChange={event=>setBranchFilter(event.target.value)}><option value="">All</option>{branches.map(value=><option key={value.Id} value={value.Id}>{value.Name}</option>)}</select></label><label>Department<select value={departmentFilter} onChange={event=>setDepartmentFilter(event.target.value)}><option value="">All</option>{departments.map(value=><option key={value.Id} value={value.Id}>{value.Name}</option>)}</select></label><label>System<select value={systemFilter} onChange={event=>setSystemFilter(event.target.value)}><option value="">All</option>{systems.map(value=><option key={value.Id} value={value.Id}>{value.Name}</option>)}</select></label><label>System role<select value={roleFilter} onChange={event=>setRoleFilter(event.target.value)}><option value="">All</option>{requestedRoles.map(value=><option key={value}>{value}</option>)}</select></label><label>Sort by<select value={sortBy} onChange={event=>setSortBy(event.target.value)}><option value="newest">Newest date</option><option value="oldest">Oldest date</option><option value="requester">Requester A-Z</option><option value="system">System A-Z</option><option value="role">Role A-Z</option></select></label>
+  <label>Request type<select value={requestType} onChange={event=>setRequestType(event.target.value)}><option value="">All request types</option>{[...catalog.requestTypes,...(catalog.legacyRequestTypes||[])].map(type=><option key={type.Code} value={type.Code}>{type.Name}</option>)}</select></label>
+  <button type="button" onClick={()=>{setSearch('');setFromDate('');setToDate('');setBranchFilter('');setDepartmentFilter('');setSystemFilter('');setRoleFilter('');setSortBy('newest');setRequestType('');setSlaDrill(null);scrollToResults.current=false;}}>Clear filters</button>
+ </div></aside><div className="report-data">{invalidRange?<p className="directory-intro" role="alert">The end date must be on or after the start date.</p>:<>
+ {!metrics&&<DirectoryPageState list={list} label="Updating report"/>}
+ {metrics&&<><div className="metrics-grid report-metrics">
+  <Metric label="Matching requests" value={metrics.total} note="Across the selected filters" icon="inbox"/>
+  <Metric label="Average approval time" value={metrics.averageHours===null?'N/A':`${metrics.averageHours.toFixed(1)} h`} note={`${metrics.approvalCount} requests with a recorded final approval`} icon="clock" tone="green"/>
+  <Metric label="Open queries" value={metrics.openQueries} note="Unresolved questions" icon="search" tone="amber"/>
+  <Metric label="Completion rate" value={metrics.completionRate===null?'N/A':`${metrics.completionRate}%`} note={`${metrics.completed} of ${metrics.total} matching requests completed`} icon="check" tone="violet"/>
+  <Metric label="Response SLA met" value={metrics.responseSla.rate===null?'N/A':`${metrics.responseSla.rate}%`} note={`${metrics.responseSla.met} of ${metrics.responseSla.measured} recorded responses within target`} icon="check" tone="green"/>
+  <Metric label="Resolution SLA met" value={metrics.resolutionSla.rate===null?'N/A':`${metrics.resolutionSla.rate}%`} note={`${metrics.resolutionSla.met} of ${metrics.resolutionSla.measured} recorded resolutions within target`} icon="check" tone="green"/>
+  <Metric label="Average first response" value={metrics.responseSla.averageHours===null?'N/A':`${metrics.responseSla.averageHours.toFixed(1)} h`} note={`${metrics.responseSla.overdue} unanswered and overdue`} icon="clock" tone="amber"/>
+  <Metric label="Average resolution time" value={metrics.resolutionSla.averageHours===null?'N/A':`${metrics.resolutionSla.averageHours.toFixed(1)} h`} note={`${metrics.resolutionSla.overdue} unresolved and overdue`} icon="clock" tone="amber"/>
+ </div>
+ <ReportCharts metrics={metrics} onSlaSelect={drillIntoSla} selectedSla={slaDrill}/>
+ <section ref={recordsRef} className="report-records"><SectionTitle eyebrow="REQUEST DATA" title={list.data?`Individual requests (${list.data.total})`:'Individual requests'}>{slaDrill&&<Button type="button" variant="subtle" onClick={()=>setSlaDrill(null)}>Clear SLA filter</Button>}</SectionTitle>
+ {slaDrill&&<p className="report-sla-selection" role="status">{slaDrill.kind==='response'?'Response SLA':'Resolution SLA'} &middot; {slaDrill.outcome==='met'?'Within target':slaDrill.outcome==='missed'?'Missed target':slaDrill.outcome==='overdue'?'Overdue':'Waiting within target'}</p>}{list.data?<div className="report-table-wrap"><table className="report-table"><thead><tr><th>Request / requester</th><th>Date</th><th>Branch</th><th>Department</th><th>System</th><th>System role</th><th>Status</th><th>Response SLA</th><th>Resolution SLA</th></tr></thead><tbody>{visibleRows.map(request=><tr key={request.id} onClick={()=>onOpen(request)} tabIndex={0} onKeyDown={event=>event.key==='Enter'&&onOpen(request)}><td><strong>{request.id}</strong><small>{request.name} · {requestTypeLabel(request.action)}</small></td><td>{request.createdAt?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeZone:'Asia/Dhaka'}).format(new Date(request.createdAt)):request.date}</td><td>{request.branch||'—'}</td><td>{departmentFor(request)}</td><td>{systemRolesFor(request).map(entry=>entry.system).join(', ')}</td><td>{systemRolesFor(request).map(entry=>entry.role).join(', ')}</td><td><Status>{requestStatusLabel(request)}</Status></td><td>{formatTicketSla(request.responseOutcome,request.responseSlaHours)}</td><td>{formatTicketSla(request.resolutionOutcome,request.resolutionSlaHours)}</td></tr>)}</tbody></table>{!visibleRows.length&&<p className="empty-state">No requests match these report filters.</p>}</div>:<DirectoryPageState list={list} label="Loading report requests"/>}<DirectoryPager list={list} label="Report request pages"/></section></>}</>}</div></div></section>;
 }
 

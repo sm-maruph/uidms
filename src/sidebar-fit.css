@@ -1,33 +1,97 @@
 /* Keep every navigation item and account action within the viewport. */
-.app-shell .sidebar{height:100dvh;max-height:100dvh;min-height:0;padding:16px 12px 10px;display:flex;flex-direction:column;gap:12px;overflow:hidden;box-sizing:border-box}
+.app-shell .sidebar{height:100dvh;max-height:100dvh;min-height:0;padding:16px 12px 10px;display:flex;flex-direction:column;gap:10px;overflow:hidden;box-sizing:border-box;border-inline-end-color:color-mix(in srgb,var(--blue) 20%,var(--line));box-shadow:2px 0 12px #0e2c4910}
 .app-shell .sidebar .sidebar-branding{flex:0 0 auto;min-height:0}
 .app-shell .sidebar .sidebar-bank-logo{width:min(100%,178px);max-height:52px;object-fit:contain;margin:0 auto 10px}
-.app-shell .sidebar .brand{height:42px;padding:0 7px;gap:9px}
-.app-shell .sidebar .brand-mark{width:32px;height:32px;border-radius:9px;font-size:20px}
-.app-shell .sidebar .brand strong{font-size:15px}
-.app-shell .sidebar .brand small{font-size:10px;margin-top:2px}
-.app-shell .sidebar>nav{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:12px}
-.app-shell .sidebar .nav-group{flex:0 1 auto;margin:0;min-height:0}
-.app-shell .sidebar .nav-label{margin:0 8px 5px;font-size:10px;line-height:14px;letter-spacing:.11em}
-.app-shell .sidebar button.nav-item{height:clamp(29px,4.3dvh,39px);min-height:0;padding:0 10px;margin:2px 0;font-size:15px!important;line-height:1.3;gap:10px;white-space:nowrap}
-.app-shell .sidebar .nav-item svg{width:17px;height:17px;flex:none}
+.app-shell .sidebar .brand{height:44px;padding:0 7px;gap:8px;border:1px solid var(--line);border-inline-start:3px solid var(--bank-green);border-radius:9px;background:var(--surface-soft)}
+.app-shell .sidebar .sidebar-uidms-logo{position:relative;flex:none;width:38px;height:38px;overflow:hidden;border-radius:8px;background:#fff}
+/* Frame the shield from the full wordmark. */
+.app-shell .sidebar .sidebar-uidms-logo img{position:absolute;top:-15%;left:-17%;width:380%;max-width:none;height:auto}
+.app-shell .sidebar .sidebar-brand-copy{min-width:0}
+.app-shell .sidebar .sidebar-brand-copy strong{font-size:16px;line-height:1.15;letter-spacing:.06em}
+.app-shell .sidebar .sidebar-brand-copy small{color:color-mix(in srgb,var(--muted) 72%,var(--text));font-size:11px;line-height:1.25}
+.app-shell .sidebar .sidebar-close{flex:none}
+.app-shell .sidebar>nav{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:12px;overflow:auto;overscroll-behavior:contain;padding:2px}
+.app-shell .sidebar .nav-group{flex:none;margin:0}
+.app-shell .sidebar .nav-group+.nav-group{padding-top:10px;border-top:1px solid var(--line)}
+.app-shell .sidebar .nav-label{margin:0 8px 5px;color:color-mix(in srgb,var(--text) 30%,var(--muted));font-size:10px;line-height:14px;letter-spacing:.11em}
+.app-shell .sidebar button.nav-item{height:clamp(29px,4.3dvh,39px);min-height:0;padding:0 9px;margin:2px 0;border:1px solid transparent;border-inline-start:3px solid transparent;border-radius:8px;color:var(--text);font-size:14px!important;line-height:1.3;gap:9px;white-space:nowrap}
+.app-shell .sidebar .nav-item svg{box-sizing:border-box;width:24px;height:24px;padding:4px;flex:none;border-radius:6px;background:var(--surface-soft)}
+.app-shell .sidebar .nav-item>span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;text-transform:capitalize}
+.app-shell .sidebar .nav-item:is(.active,:hover,:focus-visible) svg{background:var(--brand-blue-soft)}
+.app-shell .sidebar .nav-item:not(.active) svg{color:var(--muted)}
+.app-shell .sidebar .nav-item:not(.active):hover{border-color:var(--line);background:var(--surface-soft);color:var(--blue)}
+.app-shell:not(.theme-dark) .sidebar .nav-item:not(.active):is(:hover,:focus-visible){
+ border-color:color-mix(in srgb,var(--bank-blue) 42%,var(--line));
+ border-inline-start-color:var(--bank-blue);
+ background:color-mix(in srgb,var(--bank-blue) 15%,var(--surface));
+ color:var(--bank-blue-deep);
+}
+.app-shell:not(.theme-dark) .sidebar .nav-item:not(.active):is(:hover,:focus-visible) svg{color:var(--bank-blue-deep)}
+.app-shell .sidebar .nav-item.active{border-color:color-mix(in srgb,var(--blue) 22%,var(--line));border-inline-start-color:var(--bank-green);background:var(--brand-blue-soft);color:var(--blue);box-shadow:0 2px 4px #17385c14;font-weight:700}
+.app-shell .sidebar .nav-item:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+@media(prefers-reduced-motion:no-preference){
+ .app-shell .sidebar .nav-item{transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+ .app-shell .sidebar .nav-item:not(.active){
+  position:relative;isolation:isolate;
+ }
+ .app-shell .sidebar .nav-item:not(.active)::before{
+  content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;border-radius:6px;
+  background:color-mix(in srgb,var(--blue) 15%,var(--surface));
+  opacity:0;transform:scaleX(0);transform-origin:left center;
+  transition:transform 270ms cubic-bezier(.35,0,.25,1),opacity 230ms ease-out;
+ }
+ .app-shell .sidebar .nav-item:not(.active):hover::before{
+  opacity:1;transform:scaleX(1);
+  transition:transform 350ms cubic-bezier(.32,.06,.24,1),opacity 280ms ease-out;
+ }
+ .app-shell .sidebar .nav-item:not(.active):hover:not(:focus-visible){background:transparent}
+}
 .app-shell .sidebar .sidebar-bottom{flex:0 0 auto;margin-top:auto;min-height:0}
 .app-shell .sidebar .help-card{margin:0 2px 10px;padding:10px}
 .app-shell .sidebar .help-icon{display:none}
 .app-shell .sidebar .help-card>strong{font-size:11px}
 .app-shell .sidebar .help-card p{margin:5px 0;font-size:10px;line-height:1.45}
 .app-shell .sidebar .help-card button{font-size:11px!important}
-.app-shell .sidebar .profile-row{margin-top:0;padding:9px 2px 0;gap:8px}
+.app-shell .sidebar .profile-row{margin-top:0;padding:7px 6px;gap:7px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft)}
 .app-shell .sidebar .profile-row>span{min-width:0}
 .app-shell .sidebar .profile-row strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:12px;line-height:1.35}
 .app-shell .sidebar .profile-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.4}
-.app-shell .sidebar .profile-row .avatar{width:28px;height:28px;font-size:9px}
+.app-shell .sidebar .profile-row .sidebar-profile-role{color:var(--blue);font-weight:700}
+.app-shell .sidebar .profile-row .avatar{width:28px;height:28px;border:1px solid color-mix(in srgb,var(--blue) 24%,var(--line));font-size:9px}
 .app-shell .sidebar .profile-row .icon-button{width:25px;height:25px;flex:none}
-.app-shell .sidebar .sidebar-logout-button{min-height:28px;height:28px;margin-top:7px;padding:4px 9px;font-size:11px!important}
+.app-shell .logout-door-button{
+ --logout-ink:#a12632;--logout-border:#d9949a;--logout-fill:#fff5f5;
+ border:1px solid var(--logout-border);border-radius:8px;background:var(--logout-fill);color:var(--logout-ink);
+ box-shadow:0 2px 5px #731e2524;font-size:12px;font-weight:700;cursor:pointer;
+}
+.app-shell .sidebar .logout-door-button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:30px;margin-top:6px;padding:3px 8px}
+.app-shell .topbar .logout-door-button{padding:0}
+.app-shell .logout-door-button>svg{flex:none;width:18px;height:18px;overflow:visible;color:inherit}
+.app-shell .logout-door-button:hover{
+ border-color:#a12632;background:#af2936;color:#fff;box-shadow:0 3px 8px #731e254d;
+}
+.app-shell.theme-dark .logout-door-button{
+ --logout-ink:#ffc3c8;--logout-border:#98545e;--logout-fill:#3b242d;
+}
+.app-shell .logout-door-button:focus-visible{outline:2px solid var(--logout-ink);outline-offset:2px}
+.logout-door-button .exit-door-person{opacity:0;transform-box:fill-box;transform-origin:center;transform:scale(1.4)}
+.logout-door-button:hover .exit-door-arrow{opacity:0}
+.logout-door-button:hover .exit-door-person{opacity:1}
+@media(prefers-reduced-motion:no-preference){
+ .app-shell .logout-door-button{transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease}
+ .logout-door-button .exit-door-arrow{transition:opacity .16s ease}
+ .logout-door-button:hover .exit-door-person{animation:logout-door-exit .65s ease-out both}
+ @keyframes logout-door-exit{
+  from{opacity:0;transform:translateX(-7px) scale(1.4)}
+  40%{opacity:1}
+  to{opacity:1;transform:translateX(5px) scale(1.4)}
+ }
+}
 @media(max-height:760px){
  .app-shell .sidebar{padding-top:12px;gap:8px}
  .app-shell .sidebar .sidebar-bank-logo{max-height:40px;width:150px;margin-bottom:7px}
  .app-shell .sidebar .brand{height:36px}
+ .app-shell .sidebar .sidebar-uidms-logo{width:34px;height:34px}
  .app-shell .sidebar>nav{gap:8px}
  .app-shell .sidebar .help-card{padding:8px;margin-bottom:8px}
  .app-shell .sidebar .help-card p{display:none}
@@ -37,24 +101,91 @@
  .app-shell .sidebar{gap:6px;padding:8px 10px}
  .app-shell .sidebar .sidebar-bank-logo{width:130px;max-height:32px;margin-bottom:4px}
  .app-shell .sidebar .brand{height:32px}
- .app-shell .sidebar .brand-mark{width:27px;height:27px;font-size:17px}
- .app-shell .sidebar .brand small{display:none}
+ .app-shell .sidebar .sidebar-uidms-logo{width:30px;height:30px}
  .app-shell .sidebar .help-card{display:none}
- .app-shell .sidebar button.nav-item{height:27px;margin:1px 0;font-size:15px!important}
+ .app-shell .sidebar button.nav-item{height:27px;margin:1px 0}
  .app-shell .sidebar .nav-label{line-height:12px;margin-bottom:3px}
  .app-shell .sidebar>nav{gap:5px}
  .app-shell .sidebar .profile-row{padding-top:6px}
 }
 @media(max-height:480px){
- .app-shell .sidebar .sidebar-branding>.brand{display:none}
+ .app-shell .sidebar .sidebar-expanded-branding>.brand{display:none}
  .app-shell .sidebar .nav-label{display:none}
  .app-shell .sidebar button.nav-item{height:24px}
  .app-shell .sidebar .profile-row strong{-webkit-line-clamp:1}
- .app-shell .sidebar .profile-row small{display:none}
 }
 
-.app-shell:not(.theme-dark) .sidebar .nav-label,.app-shell:not(.theme-dark) .sidebar .nav-item:not(.active),.app-shell:not(.theme-dark) .sidebar .nav-item:not(.active) svg{color:#000}
 
 .app-shell .sidebar .nav-item .nav-pending-count{flex:none;margin-left:auto;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#c2410c;color:#fff;font:700 11px var(--font-ui)}
 .app-shell>.sidebar-scrim{display:none}
 @media(max-width:900px){.app-shell>.sidebar-scrim.visible{display:block}}
+@property --workspace-sidebar-width{
+ syntax:"<length>";
+ inherits:true;
+ initial-value:248px;
+}
+.app-shell{--workspace-sidebar-width:248px}
+@media(max-width:1150px){.app-shell{--workspace-sidebar-width:220px}}
+.sidebar-collapse-toggle,.sidebar-compact-branding{display:none}
+@media(min-width:901px) and (prefers-reduced-motion:no-preference){
+ .app-shell{--sidebar-motion:340ms cubic-bezier(.22,.72,.22,1);transition:--workspace-sidebar-width var(--sidebar-motion)}
+ .sidebar-collapse-toggle svg{transition:transform var(--sidebar-motion)}
+}
+@media(min-width:901px){
+ .app-shell.sidebar-collapsed{--workspace-sidebar-width:64px}
+ .app-shell .sidebar-collapse-toggle{
+  display:grid;place-items:center;flex:none;width:32px;height:30px;padding:0;
+  border:1px solid var(--line);border-radius:7px;background:var(--surface-soft);
+  color:var(--blue);font:600 12px var(--font-ui);cursor:pointer;
+ }
+ .sidebar-collapse-toggle svg{transform:rotate(180deg)}
+ .sidebar-collapse-toggle:hover{border-color:var(--blue)}
+ .sidebar-collapse-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+ .app-shell.sidebar-collapsed .sidebar{padding-inline:7px;gap:7px}
+ .sidebar-collapsed .sidebar :is(.sidebar-bank-logo,.sidebar-brand-copy,.nav-label,.profile-row>span,.sidebar-logout-button>span){display:none}
+ .app-shell.sidebar-collapsed .sidebar .brand{display:none}
+ .app-shell.sidebar-collapsed .sidebar .sidebar-compact-branding{display:grid;justify-items:center;gap:5px}
+ .app-shell.sidebar-collapsed .sidebar-collapsed-logo{
+  display:block;width:38px;height:38px;margin:0 auto;border-radius:7px;object-fit:contain;
+ }
+ .sidebar-collapsed .sidebar-collapse-toggle svg{transform:none}
+ .app-shell.sidebar-collapsed .sidebar>nav{overflow-x:hidden;scrollbar-width:thin}
+ .app-shell.sidebar-collapsed .sidebar .nav-item{position:relative;justify-content:center;padding-inline:0;gap:0}
+ .app-shell.sidebar-collapsed .sidebar .nav-item>span:nth-child(2){
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
+ }
+ .app-shell.sidebar-collapsed .sidebar .nav-item .nav-pending-count{
+  position:absolute;inset:0 1px auto auto;min-width:14px;height:14px;padding:0 2px;font-size:8px;
+ }
+ .app-shell.sidebar-collapsed .sidebar .profile-row{flex-direction:column;gap:4px}
+ .app-shell.sidebar-collapsed .sidebar-logout-button>svg{display:inline-block;vertical-align:middle}
+}
+
+@media(min-width:901px) and (prefers-reduced-motion:no-preference){
+ .app-shell .sidebar{transition:padding-inline var(--sidebar-motion),gap var(--sidebar-motion)}
+ .app-shell .sidebar .sidebar-branding{
+  display:grid;grid-template-rows:1fr 0fr;transition:grid-template-rows var(--sidebar-motion);
+ }
+ .app-shell.sidebar-collapsed .sidebar .sidebar-branding{grid-template-rows:0fr 1fr}
+ .sidebar-expanded-branding,.sidebar-compact-branding{min-width:0;min-height:0;overflow:hidden}
+ .sidebar-expanded-branding{opacity:1;transition:opacity 160ms ease 95ms}
+ .sidebar-compact-branding{display:grid;justify-items:center;gap:5px;opacity:0;transition:opacity 120ms ease}
+ .sidebar-collapsed .sidebar-expanded-branding{opacity:0;transition-delay:0ms}
+ .sidebar-collapsed .sidebar-compact-branding{opacity:1;transition:opacity 190ms ease 95ms}
+ .app-shell.sidebar-collapsed .sidebar .sidebar-bank-logo{display:block}
+ .app-shell.sidebar-collapsed .sidebar .sidebar-brand-copy{display:block}
+ .app-shell .sidebar .sidebar-collapsed-logo{display:block;width:38px;height:38px;margin:0 auto;border-radius:7px;object-fit:contain}
+ .app-shell .sidebar .nav-item{
+  transition:padding-inline var(--sidebar-motion),gap var(--sidebar-motion),background-color .16s ease,border-color .16s ease,color .16s ease;
+ }
+ .app-shell.sidebar-collapsed .sidebar .nav-item{justify-content:flex-start;padding-inline:9px 0}
+ .app-shell .sidebar .nav-item>span:nth-child(2){
+  min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:1;transition:opacity 150ms ease 105ms;
+ }
+ .app-shell.sidebar-collapsed .sidebar .nav-item>span:nth-child(2){
+  position:static;width:auto;height:auto;clip-path:none;opacity:0;transition:opacity 90ms ease;
+ }
+}
+@media(min-width:901px) and (min-height:481px) and (prefers-reduced-motion:no-preference){
+ .app-shell.sidebar-collapsed .sidebar .sidebar-expanded-branding>.brand{display:flex}
+}

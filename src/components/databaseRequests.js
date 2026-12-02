@@ -1,12 +1,14 @@
 import {fulfilmentItems} from './fulfilment.js';
 
 const types={
+ 'e-GP / A-Challan ID':'egp-achallan',
  'New ID creation':'new-id','System ID creation (self-request)':'self-access','New ID creation (on behalf)':'new-user',
  'Employee ID deactivation':'employee-deactivate','System ID deactivation':'system-deactivate','ID reset / unlock':'reset','ID upgrade':'upgrade',
  'Email creation':'email','Mailing group change':'mailing-group','Auto-forward change':'auto-forward','IDrive access':'idrive','N Drive access':'n-drive',
  'External device email access':'external-device','Branch transfer':'branch-transfer','Branch / Department change':'movement',
 };
-const formKeys=['transferDetails','newUserDetails','batchDetails','resetDetails','upgradeDetails','emailCreationDetails','deactivationDetails','autoForwardDetails','mailingGroupDetails','externalDeviceDetails'];
+export const actionsByCode=Object.fromEntries(Object.entries(types).map(([action,code])=>[code,action]));
+const formKeys=['transferDetails','newUserDetails','batchDetails','resetDetails','upgradeDetails','emailCreationDetails','deactivationDetails','autoForwardDetails','mailingGroupDetails','externalDeviceDetails','egpDetails'];
 const normalize=value=>String(value||'').trim().toLowerCase();
 const unique=rows=>[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];
 const equal=(a,b)=>normalize(a)===normalize(b);
@@ -52,15 +54,16 @@ export function requestPayload(form,profile,catalog){
  const details=Object.fromEntries(formKeys.flatMap(key=>form[key]?[ [key,form[key]] ]:[]));
  const request={...details,system:form.system,action:form.type,name:profile.name,requesterId:profile.employeeId,requesterProfile:profile};
  const selected=details.deactivationDetails;
- const requesters=details.newUserDetails?.people||details.batchDetails?.people||details.transferDetails?.people||[selected||profile];
+ const managedReset=typeCode==='reset'&&details.resetDetails?.onBehalf===true;
+ const requesters=managedReset?[details.resetDetails]:details.egpDetails?[details.egpDetails.employee]:details.newUserDetails?.people||details.batchDetails?.people||details.transferDetails?.people||[selected||profile];
  const people=requesters.map(row=>{
   const person={employeeId:row.employeeId||profile.employeeId,name:row.name||row.fullName||profile.name,
    branchId:organizationId(catalog,'branch',row.branch||row.toBranch||profile.branch),departmentId:organizationId(catalog,'department',row.department||profile.department),details:{}};
   return person;
  });
  if(!people.length)throw new Error('Enter the employee details before submitting.');
- let selectedItems=fulfilmentItems(request);
- if(selected)selectedItems=selectedItems.map(item=>({...item,employeeId:people[0].employeeId}));
+ let selectedItems=details.egpDetails?[{system:'e-GP / A-Challan ID',role:details.egpDetails.role,employeeId:people[0].employeeId}]:fulfilmentItems(request);
+ if(selected||managedReset)selectedItems=selectedItems.map(item=>({...item,employeeId:people[0].employeeId}));
  if(typeCode==='employee-deactivate'){
   selectedItems=catalog.systems.map(system=>({system:system.Name,employeeId:people[0].employeeId}));
  }
@@ -69,7 +72,7 @@ export function requestPayload(form,profile,catalog){
   if(person.msOffice)selectedItems.push({system:'MS Office',employeeId:person.employeeId});
   if(person.otherSoftwareEnabled)selectedItems.push({system:'Other software',employeeId:person.employeeId});
  }
- const operation=typeCode==='reset'?'reset':typeCode.endsWith('-deactivate')?'revoke':typeCode==='upgrade'?'update':'grant';
+ const operation=details.egpDetails?{create:'grant',update:'update',delete:'revoke'}[details.egpDetails.operation]:typeCode==='reset'?'reset':typeCode.endsWith('-deactivate')?'revoke':typeCode==='upgrade'?'update':'grant';
  const items=systemItems(catalog,selectedItems,operation);
  if(!items.length)throw new Error('Select at least one system before submitting.');
  return {typeCode,branchId:people[0].branchId,departmentId:people[0].departmentId,justification:form.justification||'',details,people,items,consent:true};
@@ -84,6 +87,6 @@ export function requestFromDatabase(ticket,detail){
   return {police:check?.Police||'Pending',reference:check?.ReferenceCheck||'Pending',recommendation:check?.Recommendation||''};
  })}:ticket.hrClearance;
  return {...ticket,...summary,...Object.fromEntries(formKeys.flatMap(key=>details?.[key]?[[key,details[key]]]:[])),
-  id:ticket.id,sqlId:detail.id,action:ticket.action,system:ticket.system||[...new Set(items.map(item=>item.system))].join(', '),transferChange:details?.transferChange||ticket.transferChange,transferAccess:details?.transferAccess||ticket.transferAccess,
+  id:ticket.id,sqlId:detail.id,action:ticket.action,system:ticket.system||[...new Set((items||[]).map(item=>item.system))].join(', '),transferChange:details?.transferChange||ticket.transferChange,transferAccess:details?.transferAccess||ticket.transferAccess,
   approvalHistory,queryHistory,queryTargetIds:(queries||[]).filter(query=>!query.resolvedAt).map(query=>query.recipientEmployeeId),hrClearance,sqlPeople:people,sqlItems:items};
 }

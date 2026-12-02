@@ -1,6 +1,7 @@
 import React from 'react';
 
 const paths = {
+  exitDoor: <><path d="M3 21h11M5 21V4h9v4M5 4l6-2v19M14 16v5"/><path className="exit-door-arrow" d="M14 12h8m-3-3 3 3-3 3"/><g className="exit-door-person"><circle cx="16" cy="8" r="1.4"/><path d="m15 11 2 1 2 1m-4-2-1 4 3 1 1 3m-4-4-2 4"/></g></>,
   logout: <><path d="M9 4H4v16h5M10 12h11m-4-4 4 4-4 4"/></>,
   moon: <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/>,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
@@ -9,6 +10,7 @@ const paths = {
   settings: <><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9L16 21h-3l-.3-2.2a8 8 0 0 1-1.7-.7l-1.8.8-1.5-2.5 1.6-1.3a7 7 0 0 1 0-1.9l-1.6-1.3 1.5-2.5 1.8.8a8 8 0 0 1 1.7-.7L13 7h3l.3 2.2a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.5 1.2a7 7 0 0 1 0 2z"/></>,
   search: <><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></>,
   bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></>,
   plus: <path d="M12 5v14M5 12h14"/>,
   arrow: <><path d="M5 12h14M13 6l6 6-6 6"/></>,
   clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
@@ -30,6 +32,7 @@ const paths = {
   arrowUp: <><path d="M12 19V5m-6 6 6-6 6 6"/><path d="M5 20h14"/></>,
   branch: <><circle cx="7" cy="5" r="2"/><circle cx="17" cy="19" r="2"/><circle cx="17" cy="5" r="2"/><path d="M7 7v5a4 4 0 0 0 4 4h4m-2-2 2 2-2 2M9 5h6"/></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></>,
+  chat: <><path d="M8 18l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3Z"/><path d="M7 8h10M7 12h7"/></>,
   forward: <><path d="M4 12h15m-6-6 6 6-6 6"/><path d="M5 6v12"/></>,
   hardDrive: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 14h18m-13 3h.01m4 0h.01"/></>,
   database: <><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></>,

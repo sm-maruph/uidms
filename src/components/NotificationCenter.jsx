@@ -1,12 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
 import Icon from './Icon.jsx';
 import {api} from './SystemEmailWorkspace.jsx';
-import {notificationPageSize,notificationLabel,claimDesktopAlerts} from './notificationAlerts.js';
+import {notificationPageSize,notificationLabel,claimDesktopAlerts,unreadAlerts} from './notificationAlerts.js';
 import '../notifications.css';
 
 const timestamp=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Dhaka'});
 const supported=()=>window.isSecureContext&&'Notification' in window;
-export default function NotificationCenter({userId,enabled,onOpen,onAlert}){
+export default function NotificationCenter({userId,enabled,onOpen,onAlert,readRevision}){
  const [open,setOpen]=useState(false),[scope,setScope]=useState('recent'),[page,setPage]=useState(1);
  const [data,setData]=useState({items:[],total:0,unread:0,archivedTotal:0});
  const [counts,setCounts]=useState({unread:0,archivedTotal:0});
@@ -14,6 +14,7 @@ export default function NotificationCenter({userId,enabled,onOpen,onAlert}){
  const [permission,setPermission]=useState(supported()?Notification.permission:'unsupported');
  const [desktop,setDesktop]=useState(()=>{try{return localStorage.getItem(`uidms:desktop-enabled:${userId}`)==='true';}catch{return false;}});
  const [desktopError,setDesktopError]=useState('');
+ const refreshFeed=useRef(null);
  const root=useRef(null),callbacks=useRef({onOpen,onAlert,desktop,enabled}),alerts=useRef(new Set());
  callbacks.current={onOpen,onAlert,desktop,enabled};
  const closeAlerts=()=>{for(const alert of alerts.current)alert.close();alerts.current.clear();};
@@ -40,10 +41,10 @@ export default function NotificationCenter({userId,enabled,onOpen,onAlert}){
    setData(result);setCounts({unread:result.unread,archivedTotal:result.archivedTotal});
   }).catch(err=>{if(!controller.signal.aborted)setError(err.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>controller.abort();
- },[enabled,open,scope,page,revision]);
+ },[enabled,open,scope,page,revision,readRevision]);
  useEffect(()=>{
   if(!enabled)return;
-  const controller=new AbortController();let cursor,timer,pending=false,stopped=false;
+  const controller=new AbortController();let cursor,timer,pending=false,stopped=false,refreshRequested=false;
   const tick=async()=>{
    if(pending||stopped||controller.signal.aborted)return;
    pending=true;let nextDelay=15000;
@@ -51,11 +52,12 @@ export default function NotificationCenter({userId,enabled,onOpen,onAlert}){
     const result=await api('/notifications/feed'+(cursor===undefined?'':`?after=${cursor}`),{signal:controller.signal});
     if(controller.signal.aborted)return;
     setCounts({unread:result.unread,archivedTotal:result.archivedTotal});
-    if(result.items.length){
-     setRevision(value=>value+1);
-     callbacks.current.onAlert?.(result.items.length===1?result.items[0].Message:`${result.items.length} new UIDMS notifications.`);
+    if(result.items.length)setRevision(value=>value+1);
+    const unread=unreadAlerts(result.items);
+    if(unread.length){
+     callbacks.current.onAlert?.(unread.length===1?unread[0].Message:`${unread.length} new UIDMS notifications.`);
      if(callbacks.current.desktop&&supported()&&Notification.permission==='granted'){
-      try{await claimDesktopAlerts(userId,result.items,async rows=>{
+      try{await claimDesktopAlerts(userId,unread,async rows=>{
        if(!rows.length||controller.signal.aborted||!callbacks.current.enabled)return;
        // One notification per poll avoids bursts; the paginated inbox retains every item.
        const row=rows[0];
@@ -76,12 +78,19 @@ export default function NotificationCenter({userId,enabled,onOpen,onAlert}){
      // Desktop errors must not break the in-app inbox.
      if(err.name==='NotAllowedError'||err.name==='TypeError')setDesktopError('Desktop alerts could not be displayed. Check browser notification permissions.');
     }
-   }finally{pending=false;if(!stopped&&!controller.signal.aborted)timer=setTimeout(tick,nextDelay);}
+   }finally{
+    pending=false;
+    if(!stopped&&!controller.signal.aborted)timer=setTimeout(tick,refreshRequested?0:nextDelay);
+    refreshRequested=false;
+   }
   };
-  const focus=()=>{if(supported())setPermission(Notification.permission);clearTimeout(timer);tick();};
+  const refresh=()=>{clearTimeout(timer);if(pending)refreshRequested=true;else tick();};
+  refreshFeed.current=refresh;
+  const focus=()=>{if(supported())setPermission(Notification.permission);refresh();};
   tick();window.addEventListener('focus',focus);
-  return()=>{controller.abort();clearTimeout(timer);window.removeEventListener('focus',focus);closeAlerts();};
+  return()=>{refreshFeed.current=null;controller.abort();clearTimeout(timer);window.removeEventListener('focus',focus);closeAlerts();};
  },[enabled,userId]);
+ useEffect(()=>{if(readRevision)refreshFeed.current?.();},[readRevision]);
  const toggleDesktop=async()=>{
   setDesktopError('');
   if(!supported())return;

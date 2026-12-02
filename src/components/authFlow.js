@@ -12,9 +12,9 @@ export async function verifyPortalMfa(api,challenge,code){
 }
 
 // Restore only a server-validated cookie session; never persist credentials in browser storage.
-export async function restorePortalSession(api){
+export async function restorePortalSession(api,signal){
  try{
-  const result=await api('/auth/session');
+  const result=await api('/auth/session',signal?{signal}:undefined);
   if(result.authenticated===false)return null;
   if(!result.user?.id||!result.csrfToken)throw new Error('The session response was incomplete. Try again.');
   return result;

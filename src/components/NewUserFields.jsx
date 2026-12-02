@@ -2,7 +2,7 @@ import { newUserApproverRole, matchesNewUserApprover } from './newUserWorkflow.j
 import React from 'react';
 import { Button } from './UI.jsx';
 import '../new-user-form.css';
-import { loadDesignations } from './designations.js';
+import { isAdminRoleDesignation, loadDesignations } from './designations.js';
 import { defaultDepartments } from './departments.js';
 
 const blank = () => ({name:'',designation:'',employeeId:'',department:'',branch:'',adId:true,email:true,adRole:'',preferredEmail:'',msOffice:false,otherSoftwareEnabled:false,otherSoftware:''});
@@ -20,7 +20,7 @@ export default function NewUserFields({value,onChange,users=[],branches=[],depar
     adRole:unique(['Standard employee','Branch Operations',...users.map(user=>user.adRole)])
   };
   const dropdown=(person,index,key,label,required=false)=>{
-    const selected=key==='designation'&&person[key]?.trim().toLowerCase()==='super admin'?'':person[key]||'';
+    const selected=key==='designation'&&isAdminRoleDesignation(person[key])?'':person[key]||'';
     return <label>{label}<select required={required} value={selected} onChange={e=>update(index,key,e.target.value)}><option value="">Select {label.toLowerCase()}</option>{unique([...options[key],selected]).map(option=><option key={option} value={option}>{option}</option>)}</select></label>;
   };
 

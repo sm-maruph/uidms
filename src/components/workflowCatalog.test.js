@@ -13,3 +13,9 @@ test('similar department names offer an explicit assignment suggestion without a
  assert.deepEqual(similarApproverAssignments([scope,assigned,{...assigned,ScopeId:'another',Name:'IT Dept',UserId:'different'}],scope),[]);
  assert.deepEqual(similarApproverAssignments([scope,{...assigned,Name:'Operations'}],scope),[]);
 });
+test('on-behalf request cards use their submitted workflow codes',()=>{
+ const cards=currentWorkflowTypes({requestTypes:[{Code:'reset',Name:'ID reset / unlock'},{Code:'new-user',Name:'New ID creation (on behalf)'}]});
+ assert.equal(cards.find(row=>row.CardKey==='reset-for-others')?.Code,'reset');
+ assert.equal(cards.find(row=>row.CardKey==='reset-for-others')?.Name,'Unlock / Reset for Others (AD)');
+ assert.equal(cards.find(row=>row.Code==='new-user')?.Name,'New ID creation (on behalf)');
+});

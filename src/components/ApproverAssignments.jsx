@@ -1,3 +1,4 @@
+import {PageLoading} from './WorkspaceLoading.jsx';
 import React,{useEffect,useState} from 'react';
 import {api} from './SystemEmailWorkspace.jsx';
 import Icon from './Icon.jsx';
@@ -23,6 +24,7 @@ export default function ApproverAssignments({write,onRefresh}){
   catch(err){setError(err.message);}finally{setBusy(false);}
  };
  const filtered=rows.filter(row=>row.Kind===kind&&`${row.Name} ${row.UserName||''} ${row.EmployeeId||''}`.toLowerCase().includes(search.toLowerCase()));
+ if(loading)return <PageLoading page="Approver assignments"/>;
  return <section className="panel approver-page">
   <header className="approver-heading"><div><p className="eyebrow">APPROVAL ROUTING</p><h1>Approver assignments</h1><p>Assign department heads and branch managers using their system ID.</p></div><button className="button button-subtle" type="button" disabled={busy||loading} onClick={reload}>Reload</button></header>
   <div className="approver-layout">

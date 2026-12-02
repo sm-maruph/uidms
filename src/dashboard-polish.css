@@ -1,15 +1,21 @@
 /* Commercial Bank blue and green, with restrained depth for compact workspaces. */
 .app-shell .content-shell.overview-shell {
   --dashboard-title:var(--bank-blue-deep,#00558d);
-  --dashboard-elevation:0 3px 10px #00558d0b,0 1px 3px #00558d08;
+  --dashboard-border:color-mix(in srgb,var(--bank-blue) 23%,var(--line));
+  --dashboard-secondary:color-mix(in srgb,var(--muted) 72%,var(--text));
+  --dashboard-elevation:0 1px 2px #17385c12,0 4px 12px #17385c10;
+  --dashboard-panel-shadow:0 2px 4px #17385c12,0 8px 20px #17385c14;
   background:radial-gradient(ellipse at 95% 0%,#51b44b09,transparent 45%),var(--bg);
 }
 .app-shell.theme-dark .content-shell.overview-shell {
   --dashboard-title:#8dcef5;
-  --dashboard-elevation:0 4px 12px #020c1838,0 1px 3px #020c1826;
+  --dashboard-border:color-mix(in srgb,var(--blue) 22%,var(--line));
+  --dashboard-elevation:0 1px 2px #020c1850,0 4px 12px #020c1838;
+  --dashboard-panel-shadow:0 2px 4px #020c184d,0 8px 20px #020c1852;
 }
 .app-shell .content-shell.overview-shell>.topbar {
   backdrop-filter:none;
+  border-bottom-color:var(--dashboard-border);
 }
 .app-shell .content-shell.overview-shell .welcome-banner {
   background:linear-gradient(115deg,var(--bank-blue) 0%,var(--bank-blue-deep) 75%,#164c67 100%);
@@ -24,7 +30,7 @@
   /* Keep hover repainting inside the card while its outer shadow stays fixed. */
   contain:paint;
   overflow:clip;
-  border-color:color-mix(in srgb,var(--bank-blue) 16%,var(--line));
+  border-color:var(--dashboard-border);
   background:linear-gradient(120deg,var(--surface),color-mix(in srgb,var(--brand-blue-soft) 25%,var(--surface)));
   box-shadow:inset 0 0 0 1px var(--metric-accent),var(--dashboard-elevation);
   border-radius:10px;
@@ -34,16 +40,6 @@
 }
 .app-shell .content-shell.overview-shell .metrics-grid .metric-card-action:hover:not([aria-pressed=true]) {
   border-color:var(--blue);
-}
-@media (prefers-reduced-motion:no-preference) {
-  .app-shell .content-shell.overview-shell .metrics-grid .metric-card-action :is(.metric-top>span,.metric-value) {
-    position:relative;
-    top:0;
-    transition:top .15s ease;
-  }
-  .app-shell .content-shell.overview-shell .metrics-grid .metric-card-action:hover :is(.metric-top>span,.metric-value) {
-    top:-2px;
-  }
 }
 .app-shell .content-shell.overview-shell .metrics-grid .metric-card[aria-pressed=true] {
   border-color:var(--bank-green);
@@ -59,9 +55,9 @@
   border:1px solid color-mix(in srgb,var(--blue) 15%,transparent);
   box-shadow:inset 0 1px 0 #ffffff18;
 }
-.app-shell .content-shell.overview-shell :is(.request-panel,.query-inbox) {
-  box-shadow:var(--dashboard-elevation);
-  border-color:var(--line);
+.app-shell .content-shell.overview-shell :is(.request-panel,.query-inbox,.overview-request-panel) {
+  box-shadow:var(--dashboard-panel-shadow);
+  border-color:var(--dashboard-border);
   border-top:2px solid var(--bank-green);
   border-radius:12px;
 }
@@ -102,12 +98,97 @@
 .app-shell .content-shell.overview-shell :is(.queue-pagination,.query-inbox-footer) {
   background:color-mix(in srgb,var(--brand-blue-soft) 25%,var(--surface));
 }
-.app-shell .content-shell.overview-shell :is(.tabs button.selected,.query-inbox-tabs button[aria-pressed=true]) {
-  color:var(--dashboard-title);
-  border-bottom-color:var(--bank-green);
-  font-weight:700;
-}
 .app-shell .content-shell.overview-shell .metric-card-action:focus-visible {
   outline:2px solid var(--blue);
   outline-offset:-3px;
+}
+
+.app-shell .content-shell.overview-shell .welcome-audit-note {
+  color:#edf5ff;
+  font-size:12px;
+}
+.app-shell .content-shell.overview-shell :is(.section-title h2,.query-inbox-heading h2) {
+  font-size:clamp(16px,1.1vw,19px);
+  line-height:1.25;
+}
+.app-shell .content-shell.overview-shell :is(.tabs button,.query-inbox-tabs button,.queue-pagination,.queue-view-size,.page-footer) {
+  color:var(--dashboard-secondary);
+  font-size:12px;
+}
+.app-shell .content-shell.overview-shell :is(.tabs button,.query-inbox-tabs button) {
+  font-weight:600;
+}
+.app-shell .content-shell.overview-shell :is(.tabs button.selected,.query-inbox-tabs button[aria-pressed=true]) {
+  color:var(--dashboard-title);
+  border-bottom-color:var(--bank-green);
+  font-weight:750;
+}
+.app-shell .content-shell.overview-shell .overview-request-card:is(:hover,:active),
+.app-shell .content-shell.overview-shell .overview-request-card:hover .system-access-card-mark {
+  transform:none;
+}
+.app-shell .content-shell.overview-shell :is(.queue-tab-count,.query-inbox-tabs b) {
+  background:var(--brand-blue-soft);
+  color:var(--dashboard-title);
+}
+.app-shell .content-shell.overview-shell :is(.table-search,.queue-pagination select,.queue-pagination button) {
+  border-color:var(--dashboard-border);
+}
+.app-shell .content-shell.overview-shell .table-search input::placeholder {
+  color:var(--dashboard-secondary);
+  opacity:1;
+}
+.app-shell .content-shell.overview-shell :is(.tabs button,.query-inbox-tabs button,.text-link,.queue-pagination button,.table-search input):focus-visible {
+  outline:2px solid var(--blue);
+  outline-offset:-2px;
+  border-radius:4px;
+}
+.app-shell .content-shell.overview-shell .overview-paginated-queue .empty-state {
+  color:var(--dashboard-secondary);
+  font-size:13px;
+  line-height:1.5;
+}
+.app-shell .content-shell.overview-shell .overview-paginated-queue .request-list:has(>.empty-state) {
+  display:flex;
+  flex-direction:column;
+  min-height:100%;
+}
+.app-shell .content-shell.overview-shell .overview-paginated-queue .request-list>.empty-state {
+  display:grid;
+  flex:1;
+  place-items:center;
+  padding:24px 16px;
+  text-align:center;
+}
+.app-shell .content-shell.overview-shell .query-inbox-empty h3 {
+  margin:12px 0 5px;
+  font-size:16px;
+}
+.app-shell .content-shell.overview-shell .query-inbox-empty p {
+  color:var(--dashboard-secondary);
+  font-size:13px;
+}
+.app-shell .content-shell.overview-shell .query-inbox-empty svg {
+  box-sizing:content-box;
+  padding:10px;
+  border:1px solid color-mix(in srgb,var(--bank-green) 38%,var(--line));
+  border-radius:50%;
+  background:var(--brand-green-soft);
+  color:var(--bank-green-deep);
+}
+.app-shell.theme-dark .content-shell.overview-shell .query-inbox-empty svg {
+  color:var(--green);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .app-shell .content-shell.overview-shell :is(.metrics-grid .metric-card-action,.overview-request-card) {
+    transition:border-color .18s ease,background-color .18s ease,box-shadow .18s ease;
+  }
+  .app-shell .content-shell.overview-shell :is(.tabs button,.query-inbox-tabs button,.queue-pagination button) {
+    transition:color .16s ease,border-color .16s ease,background-color .16s ease;
+  }
+}
+@media (max-width:620px) {
+  .app-shell .content-shell.overview-shell :is(.tabs button,.query-inbox-tabs button,.queue-pagination,.queue-view-size,.page-footer) {
+    font-size:11px;
+  }
 }

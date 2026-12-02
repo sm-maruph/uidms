@@ -1,3 +1,4 @@
+import {PageLoading} from './WorkspaceLoading.jsx';
 import {hasPortalRole} from './portalRoles.js';
 import React,{useEffect,useState} from 'react';
 import SystemEmailTemplates from './SystemEmailTemplates.jsx';
@@ -61,7 +62,7 @@ function SqlTemplates({session,admin}){
   await api(`/system-email-templates${path}`,{method,body,csrfToken:session.csrfToken});
   await load();
  };
- if(!catalog)return error?<p role="alert">{error}</p>:<p>Loading templates…</p>;
+ if(!catalog)return error?<p role="alert">{error}</p>:<PageLoading page="System Email Templates"/>;
  return <>{error&&<p role="alert">{error}</p>}<SystemEmailTemplates {...catalog} allowCategories requestTypes={requestTypes}
   onSave={({id,...body})=>update(id?`/${id}`:'',id?'PUT':'POST',body)}
   onDelete={item=>update(`/${item.id}`,'DELETE',{version:item.version})}

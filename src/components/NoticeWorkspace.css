@@ -1,0 +1,57 @@
+.app-shell .notices-shell>.page-content{padding-top:60px}
+.notice-workspace{min-width:0;padding-bottom:16px;color:var(--text)}
+.notice-workspace>header{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:var(--blue)}
+.notice-workspace h1,.notice-workspace h2{margin:0;font-family:var(--font-ui)}
+.notice-workspace h1{font-size:25px}
+.notice-workspace h2{font-size:18px;margin-bottom:12px}
+.notice-workspace-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:18px}
+.notice-editor,.notice-list{padding:18px;border-top:3px solid var(--bank-green)}
+.notice-editor fieldset{min-width:0;margin:0;padding:0;border:0;display:grid;gap:10px}
+.notice-workspace form label{display:grid;gap:5px;min-width:0;font-size:13px;font-weight:650}
+.notice-workspace form :is(input:not([type=checkbox]),select,textarea){width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--surface-soft);color:var(--text);font:inherit}
+.notice-workspace form textarea{resize:vertical}
+.notice-workspace small,.notice-audience p{font-size:12px;color:var(--muted);font-weight:400}
+.notice-editor .notice-audience{border:1px solid var(--line);border-radius:7px;padding:10px}
+.notice-audience legend{font-weight:700;padding:0 4px}
+.notice-audience p,.notice-list p{margin:0;line-height:1.5}
+.notice-roles{display:flex;flex-wrap:wrap;gap:8px 12px}
+.notice-workspace form :is(.notice-roles label,.notice-check){display:flex;align-items:center;gap:5px}
+.notice-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.notice-link-pair{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.notice-management,.notice-management-secondary{display:grid;align-items:start;min-width:0;gap:16px}
+.notice-loading{display:grid;gap:14px}
+.notice-loading .uidms-placeholder{height:36px}
+.notice-loading .notice-loading-title{width:min(65%,150px);height:22px}
+.notice-loading .notice-loading-message{height:84px}
+.notice-loading .notice-loading-audience{height:152px}
+.notice-loading .notice-loading-button{width:108px}
+.notice-list article,.notice-publisher{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:7px}
+.notice-list article :is(p,small){overflow-wrap:anywhere}
+.notice-list-state,.notice-publisher,.notice-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.notice-publisher{justify-content:space-between}
+.notice-list form.notice-actions{align-items:end;margin:10px 0}
+.notice-list-state>span:last-child{color:var(--muted);font-size:12px}
+.notice-success,.notice-error{padding:10px;border-radius:6px;background:var(--surface-soft)}
+.notice-error{border-inline-start:3px solid #c33737}
+.notice-success{border-inline-start:3px solid var(--bank-green)}
+.notice-badge{display:inline-flex;align-items:center;flex:none;border:1px solid transparent;border-radius:5px;padding:1px 6px;font-size:11px;line-height:1.4;font-weight:750}
+.notice-standard{--notice-ink:#174e80;--notice-fill:#e5f2fc;--notice-edge:#a2c9e9}
+.notice-important{--notice-ink:#764400;--notice-fill:#fff1d7;--notice-edge:#dbb372}
+.notice-urgent{--notice-ink:#8f252e;--notice-fill:#ffe7e9;--notice-edge:#dfa0a6}
+.theme-dark .notice-standard{--notice-ink:#bce1ff;--notice-fill:#203e56;--notice-edge:#3d6381}
+.theme-dark .notice-important{--notice-ink:#ffdc9c;--notice-fill:#4c351a;--notice-edge:#826139}
+.theme-dark .notice-urgent{--notice-ink:#ffc6cc;--notice-fill:#532b34;--notice-edge:#8d4c59}
+.notice-badge{background:var(--notice-fill);color:var(--notice-ink);border-color:var(--notice-edge)}
+.notice-ticker-item{display:inline-flex;align-items:center;gap:7px;color:var(--notice-ink)}
+.notice-ticker-item a,.notice-list a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.notice-list a{color:var(--blue)}
+.notice-workspace .notice-danger{color:var(--notice-ink);border-color:var(--notice-edge);background:var(--notice-fill)}
+.notice-ticker-item a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:900px){.notice-workspace-grid{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:1500px){
+ .app-shell .notices-shell>.page-content{padding-inline:20px}
+ .notice-workspace-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+ .notice-management{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:620px){.app-shell .notices-shell>.page-content{padding-top:56px}}
+@media(max-width:430px){.notice-pair{grid-template-columns:minmax(0,1fr)}}

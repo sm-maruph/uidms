@@ -2,7 +2,7 @@ export const portalRoles = ['User', 'Branch manager', 'Department head', 'IT', '
 
 export const hasPortalRole=(profile,...roles)=>[profile?.role,...(profile?.roles||[])].some(role=>roles.includes(role==='Platform Admin'?'Admin':role));
 export const canManageApprovers = role => ['IT','Admin','Platform Admin','Super Admin'].includes(role);
-export const canUseActingAppointments=profile=>Boolean(profile?.canManageActing||profile?.managedScopes?.length||hasPortalRole(profile,'IT','CITO','Admin','Super Admin')||['IT','CITO'].includes(profile?.baseRole));
+export const canUseActingAppointments=profile=>Boolean(profile?.canManageActing||profile?.managedScopes?.length||hasPortalRole(profile,'IT','CITO','COO','Admin','Super Admin')||['IT','CITO','COO'].includes(profile?.baseRole));
 
 export const canManageUsers = role => ['Admin','Platform Admin', 'Super Admin'].includes(role);
 export function canSetPortalRole(actorRole,previousRole,nextRole){

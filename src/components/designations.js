@@ -23,6 +23,8 @@ export const defaultDesignations = [
 ];
 
 
+export const isAdminRoleDesignation = value => /^(?:(?:super|platform)\s+)?admin$/i.test(value?.trim());
+
 export function loadDesignations() {
   let saved = [];
   try {
@@ -32,7 +34,7 @@ export function loadDesignations() {
   const seen = new Set();
   return [...defaultDesignations, ...saved].map(item => item.trim()).filter(item => {
     const key = item.toLowerCase();
-    if (seen.has(key)) return false;
+    if (isAdminRoleDesignation(item) || seen.has(key)) return false;
     seen.add(key);
     return true;
   });

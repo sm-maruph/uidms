@@ -16,3 +16,8 @@ export function sessionDuration(session,now=Date.now()){
 }
 export const eventDescription=row=>row.Event==='page.viewed'?row.Metadata?.page:row.Event==='action.failed'?`${row.Metadata?.method||''} ${row.Metadata?.route||''} · ${row.Metadata?.code||'Action could not be completed'}`:row.Event==='auth.session_ended'?endReasonLabel(row.Metadata?.reason):row.RecordName||row.EntityId||'Authentication';
 export const appendAuditEvents=(previous,incoming)=>[...new Map([...previous,...incoming].map(row=>[String(row.Id),row])).values()];
+const dhakaCalendarDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'});
+export function todayAuditFilters(now=new Date()){
+ const date=dhakaCalendarDate.format(now);
+ return {search:'',from:date,to:date,category:'all'};
+}

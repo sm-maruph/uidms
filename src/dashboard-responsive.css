@@ -167,7 +167,7 @@
   .app-shell .content-shell.overview-shell {
     position:relative;
     inset:auto;
-    margin-left:248px;
+    margin-left:var(--workspace-sidebar-width,248px);
   }
   .app-shell .content-shell.overview-shell,
   .app-shell .content-shell.overview-shell:has(.operations-metrics) {
@@ -222,5 +222,5 @@
   }
 }
 @media(min-width:901px) and (max-width:1150px) {
-  .app-shell .content-shell.overview-shell {margin-left:220px}
+  .app-shell .content-shell.overview-shell {margin-left:var(--workspace-sidebar-width,248px)}
 }

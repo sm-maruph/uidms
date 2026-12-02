@@ -1,59 +1,67 @@
-import {requestTypeLabel} from './requestTitle.js';
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+﻿import React,{useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import Icon from './Icon.jsx';
-import { Button } from './UI.jsx';
-import { queriesForUser, queryRaisedBy } from './queryInbox.js';
+import {Button} from './UI.jsx';
+import {queriesForUser} from './queryInbox.js';
+import '../floating-query-chat.css';
 import '../ticket-query-bubble.css';
 
-function QueryPopup({ entry, reply, responder, onClose, onReply }) {
-  const popup=useRef(null);
-  const [response,setResponse]=useState('');
-  const [error,setError]=useState('');
-  useEffect(()=>{
-    const previous=document.activeElement;
-    popup.current?.querySelector('button')?.focus();
-    return ()=>previous?.isConnected&&previous.focus();
-  },[]);
-  const query=entry.query;
-  const sender=reply?.responseBy||query.by||'Reviewer';
-  const sentAt=reply?.responseAt||query.at;
-  const time=sentAt?new Intl.DateTimeFormat('en-BD',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'}).format(new Date(sentAt)):'';
-  return createPortal(<div className="modal-scrim review-action-scrim" onMouseDown={event=>event.target===event.currentTarget&&onClose()}>
-    <section ref={popup} className="request-modal review-action-dialog received-query-dialog" role="dialog" aria-modal="true" aria-labelledby="received-query-title" onKeyDown={event=>{
-      if(event.key==='Escape'){event.preventDefault();onClose();}
-      if(event.key==='Tab'){
-        const fields=[...event.currentTarget.querySelectorAll('button:not(:disabled),textarea')];
-        if(event.shiftKey&&document.activeElement===fields[0]){event.preventDefault();fields.at(-1)?.focus();}
-        else if(!event.shiftKey&&document.activeElement===fields.at(-1)){event.preventDefault();fields[0]?.focus();}
-      }
-    }}>
-      <header className="modal-header"><span className="review-dialog-symbol"><Icon name="mail" size={24}/></span><div><p className="review-dialog-eyebrow">{reply?'QUERY RESPONSE':'YOUR RESPONSE NEEDED'}</p><h2 id="received-query-title">{reply?'Reply received':'Query received'}</h2></div><button type="button" className="icon-button" aria-label="Close query" onClick={onClose}><Icon name="close"/></button></header>
-      <div className="received-query-sender"><span className="review-recipient-avatar" aria-hidden="true">{sender.split(' ').map(part=>part[0]).slice(0,2).join('')}</span><div><small>{reply?'Replied by':'Sent by'}</small><strong>{sender}</strong><span>{reply?responder?.role:query.role}{time&&` · ${time}`}</span></div></div>
-      {reply&&<><dl className="query-response-profile">{[['Employee ID',responder?.employeeId||reply.employeeId],['Designation',responder?.designation],['Department',responder?.department],['Branch',responder?.branch]].filter(([,value])=>value).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl><small className="query-reply-recipient">Reply to {query.by} · {query.role}</small><p className="received-query-original">{query.message}</p></>}
-      <p className="received-query-message">{reply?reply.response:query.message}</p>
-      <p className="review-dialog-intro">{entry.ticket.id} · {requestTypeLabel(entry.ticket.action)}</p>
-      {reply?<footer className="modal-actions"><Button type="button" variant="subtle" onClick={onClose}>Close</Button></footer>:<form onSubmit={event=>{event.preventDefault();if(!response.trim())return;if(onReply(response.trim())!==true)setError('Your response could not be sent. Please check the query is still awaiting your reply.');}}>
-        <label className="field-label">Reply to {query.by||'query sender'}<textarea required rows="4" value={response} onChange={event=>{setResponse(event.target.value);setError('');}} placeholder="Write your response here"/></label>
-        {error&&<p className="form-error" role="alert">{error}</p>}
-        <footer className="modal-actions"><Button type="button" variant="subtle" onClick={onClose}>Close</Button><Button type="submit" icon="mail" disabled={!response.trim()}>Send response</Button></footer>
-      </form>}
-    </section>
-  </div>,document.querySelector('.app-shell')||document.body);
-}
+const time=new Intl.DateTimeFormat('en-BD',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'});
 
-export default function TicketQueryBubble({ ticket, profile, users=[], onReply, autoOpen=false, mode=null }) {
-  const [open,setOpen]=useState(false);
-  useEffect(()=>{if(autoOpen)setOpen(true);},[autoOpen,ticket.id]);
-  const pending=mode==='mine'?[]:queriesForUser([ticket],profile?.employeeId).filter(entry=>entry.pending);
-  const replies=(mode==='received'?[]:ticket.queryHistory||[]).filter(query=>queryRaisedBy(query,profile)).flatMap(query=>(query.responses||[]).map(reply=>({query,reply,ticket}))).sort((a,b)=>String(b.reply.responseAt||'').localeCompare(String(a.reply.responseAt||'')));
-  const entry=pending[0]||replies[0];
-  const reply=pending.length?null:entry?.reply;
-  if(!entry)return null;
-  const responder=reply?users.find(user=>user.employeeId===reply.employeeId):null;
-  return <div className="ticket-query-notice">
-    <button type="button" className="ticket-query-bubble" onClick={()=>setOpen(true)} aria-haspopup="dialog" aria-expanded={open}><span className="ticket-query-bubble-icon"><Icon name="mail" size={19}/><b>{reply?replies.length:pending.length}</b></span><span><strong>{reply?'Reply received':'Query received'}</strong><small>From {reply?reply.responseBy:entry.query.by||'your reviewer'} · View message</small></span><Icon name="chevron" size={17}/></button>
-    <span className="ticket-query-announcement" role="status">{reply?`Reply received from ${reply.responseBy}.`:`A query from ${entry.query.by||'your reviewer'} needs your response.`}</span>
-    {open&&<QueryPopup entry={entry} reply={reply} responder={responder} onClose={()=>setOpen(false)} onReply={message=>{const result=onReply(message);if(result===true)setOpen(false);return result;}}/>}
-  </div>;
+export default function TicketQueryBubble({ticket,profile,onReply,onRead,autoOpen=false}){
+ const [open,setOpen]=useState(autoOpen),[message,setMessage]=useState('');
+ const [busy,setBusy]=useState(false),[replyError,setReplyError]=useState(''),[readError,setReadError]=useState('');
+ const [readAttempt,setReadAttempt]=useState(0);
+ const trigger=useRef(null),closeButton=useRef(null),history=useRef(null);
+ const read=useRef(onRead);
+ read.current=onRead;
+ const pending=queriesForUser([ticket],profile?.employeeId).find(entry=>entry.pending);
+ const queries=ticket.queryHistory??[];
+ const messages=queries.flatMap((query,index)=>[
+  {key:query.id||index,kind:'Query',by:query.by,employeeId:query.employeeId,to:query.targetNames?.join(', '),at:query.at,text:query.message},
+  ...(query.responses||[]).map((reply,replyIndex)=>({key:`${query.id||index}:reply:${replyIndex}`,kind:'Reply',by:reply.responseBy,employeeId:reply.employeeId,to:query.by,at:reply.responseAt,text:reply.response})),
+ ]).sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
+ const hasMessages=messages.length>0;
+ const ready=ticket.queryHistory!==undefined;
+ useEffect(()=>{if(autoOpen)setOpen(true);},[autoOpen]);
+ useEffect(()=>{if(open)closeButton.current?.focus();},[open]);
+ useEffect(()=>{if(open&&history.current)history.current.scrollTop=history.current.scrollHeight;},[open,messages.length]);
+ useEffect(()=>{
+  if(!open||!hasMessages||!ticket.version)return;
+  let current=true;
+  setReadError('');
+  read.current(ticket).catch(()=>{if(current)setReadError('Could not mark the conversation as read.');});
+  return ()=>{current=false;};
+ },[open,hasMessages,ticket.version,readAttempt]);
+
+ const close=()=>{setOpen(false);trigger.current?.focus();};
+ const send=async event=>{
+  event.preventDefault();
+  if(busy||!pending||!message.trim())return;
+  setBusy(true);setReplyError('');
+  try{
+   await onReply(pending.index,message.trim());
+   setMessage('');
+  }catch(error){setReplyError(error.message);}
+  finally{setBusy(false);}
+ };
+
+ return createPortal(<div className="floating-query-chat ticket-conversation" onKeyDown={event=>{if(event.key==='Escape'&&open){event.stopPropagation();close();}}}>
+  {open&&<section className="floating-query-panel ticket-conversation-panel" role="dialog" aria-labelledby="ticket-conversation-title">
+   <header><div><small>{ticket.id}</small><h3 id="ticket-conversation-title">Request conversation</h3></div><button ref={closeButton} type="button" className="icon-button" aria-label="Close conversation" onClick={close}><Icon name="close"/></button></header>
+   <div className="ticket-conversation-history" ref={history} tabIndex={0} aria-label="Conversation messages">
+    {hasMessages?<ol>{messages.map(entry=><li key={entry.key} className={entry.employeeId&&entry.employeeId===profile?.employeeId?'ticket-conversation-own':undefined}>
+     <div className="ticket-message-meta"><strong>{entry.by||'UIDMS'} <span>{entry.kind}</span></strong>{entry.at&&<time dateTime={entry.at}>{time.format(new Date(entry.at))}</time>}</div>
+     {entry.to&&<small>To {entry.to}</small>}<p>{entry.text}</p>
+    </li>)}</ol>:<p className="empty-state">{ready?'No queries or replies for this request.':'Loading conversation…'}</p>}
+   </div>
+   {readError&&<p className="ticket-conversation-error" role="alert">{readError} <button type="button" onClick={()=>setReadAttempt(value=>value+1)}>Retry</button></p>}
+   {pending&&<form className="ticket-conversation-reply" onSubmit={send}>
+    <label className="field-label">Reply to {pending.query.by||'reviewer'}<textarea rows={3} maxLength={4000} value={message} onChange={event=>setMessage(event.target.value)} required/></label>
+    {replyError&&<p className="form-error" role="alert">{replyError}</p>}
+    <Button type="submit" icon="mail" disabled={busy||!message.trim()}>{busy?'Sending…':'Send reply'}</Button>
+   </form>}
+  </section>}
+  <div className="floating-query-launcher"><button ref={trigger} type="button" className="floating-query-trigger" aria-label={pending?'Request conversation, reply needed':'Request conversation'} title="Request conversation" aria-haspopup="dialog" aria-expanded={open} onClick={()=>open?close():setOpen(true)}><Icon name="chat" size={23}/>{pending&&!open&&<b aria-hidden="true">!</b>}</button></div>
+ </div>,document.querySelector('.app-shell')||document.body);
 }

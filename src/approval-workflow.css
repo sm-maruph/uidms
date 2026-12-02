@@ -34,6 +34,7 @@
 .theme-dark .approval-workflow .aw-stage-copy .aw-remark,
 .theme-dark .approval-workflow .aw-progress-meta{color:#fff}
 .approval-workflow .aw-stages{grid-template-columns:repeat(var(--aw-columns),minmax(0,1fr))!important;gap:0;overflow:visible;padding:6px 0 14px}
+.approval-workflow .aw-stages.aw-stages-long{grid-template-columns:repeat(var(--aw-columns),minmax(106px,1fr))!important;overflow-x:auto}
 .approval-workflow .aw-stage{display:block;position:relative;padding-bottom:0}
 .approval-workflow .aw-track{display:flex;position:relative;align-items:center;gap:6px;padding-right:6px;min-width:0}
 .approval-workflow .aw-connector{position:relative;left:auto;top:auto;bottom:auto;flex:1;width:auto;height:2px}
@@ -97,10 +98,10 @@
   #root:has(.detail-layout .approval-workflow){height:100%;min-height:0;overflow:hidden}
   .app-shell:has(.detail-layout .approval-workflow){height:100dvh;min-height:0;max-height:100dvh;overflow:hidden;box-sizing:border-box}
   .app-shell .content-shell:has(.detail-layout .approval-workflow){height:100dvh;min-height:0;max-height:100dvh;overflow:hidden;display:grid;grid-template-rows:44px minmax(0,1fr) 24px;box-sizing:border-box}
-  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.topbar{position:fixed;top:0;bottom:auto;left:248px;right:0;width:auto;height:44px;min-height:0;box-sizing:border-box;margin:0}
+  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.topbar{position:fixed;top:0;bottom:auto;left:var(--workspace-sidebar-width,248px);right:0;width:auto;height:44px;min-height:0;box-sizing:border-box;margin:0}
   .app-shell .content-shell:has(.detail-layout .approval-workflow)>.page-content{grid-row:2}
   .app-shell .content-shell:has(.detail-layout .approval-workflow)>.page-footer{grid-row:3}
-  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.page-footer{position:fixed;bottom:0;top:auto;left:248px;right:0;z-index:100;display:flex;align-items:center;height:24px;min-height:24px;margin:0;padding:4px 20px;font-size:10px;line-height:1.4;box-sizing:border-box;background:var(--bg)}
+  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.page-footer{position:fixed;bottom:0;top:auto;left:var(--workspace-sidebar-width,248px);right:0;z-index:100;display:flex;align-items:center;height:24px;min-height:24px;margin:0;padding:4px 20px;font-size:10px;line-height:1.4;box-sizing:border-box;background:var(--bg)}
   .content-shell:has(.detail-layout .approval-workflow)>.topbar,
   .content-shell:has(.detail-layout .approval-workflow)>.page-footer{flex-shrink:0}
   .app-shell .content-shell:has(.detail-layout .approval-workflow)>.page-content{height:100%;flex:1;min-height:0;overflow:hidden;box-sizing:border-box;padding:6px 20px 12px;display:flex;flex-direction:column}
@@ -109,8 +110,8 @@
   .content-shell .detail-layout:has(.approval-workflow)>.audit-panel{height:100%;min-height:0;max-height:100%;box-sizing:border-box}
 }
 @media screen and (min-width:901px) and (max-width:1150px){
-  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.topbar{left:220px}
-  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.page-footer{left:220px}
+  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.topbar{left:var(--workspace-sidebar-width,248px)}
+  .app-shell .content-shell:has(.detail-layout .approval-workflow)>.page-footer{left:var(--workspace-sidebar-width,248px)}
 }
 
 /* Moving light follows completed connections; paused queries keep a local pulse. */

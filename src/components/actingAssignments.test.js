@@ -19,6 +19,10 @@ test('own managers and absent IT/CITO retain leave-cover navigation; acting IT g
  assert.throws(()=>savePortalUser([person],{role:'Admin'},{...person,role:'Admin'},'BD1'),/Only Super Admin/);assert.equal(savePortalUser([person],{role:'Admin'},{...person,role:'CITO'},'BD1')[0].role,'CITO');
  assert.equal(canSetPortalRole('Admin','Admin','Admin'),true);assert.equal(canSetPortalRole('Admin','Admin','User'),true);assert.equal(canSetPortalRole('Admin','Admin','Super Admin'),false);assert.equal(canSetPortalRole('Admin','User','Admin'),false);
 });
+test('permanent and acting COO have access to Acting appointments',()=>{
+ assert.equal(canUseActingAppointments({role:'User',baseRole:'COO'}),true);
+ assert.equal(canUseActingAppointments({role:'COO',baseRole:'User'}),true);
+});
 test('server-computed recommendation authority overrides a cached permanent assignment',()=>{
  const ticket={state:'Pending',requesterId:'BD2',requesterUserId:'requester',assignedUserId:'permanent',reviewableByMe:false};
  assert.equal(canReviewDatabaseTicket(ticket,{id:'permanent',employeeId:'BD1',role:'Department head'}),false);
