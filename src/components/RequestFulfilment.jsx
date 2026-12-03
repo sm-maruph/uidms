@@ -8,6 +8,7 @@ import '../fulfilment.css';
 const stamp=value=>new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Dhaka'}).format(new Date(value));
 export default function RequestFulfilment({ticket,profile,onAction,delivery,templates}){
  const [rows,setRows]=useState({});
+ const [remarks,setRemarks]=useState(''),[closing,setClosing]=useState(false);
  const [refreshing,setRefreshing]=useState(false);
  const [reveal,setReveal]=useState(false);
  const [now,setNow]=useState(Date.now());
@@ -23,7 +24,7 @@ export default function RequestFulfilment({ticket,profile,onAction,delivery,temp
  if(!it&&!owner&&!requester)return null;
  if(!final&&ticket.state!=='Completed')return null;
  const update=(key,field,value)=>setRows(current=>({...current,[key]:{...current[key],[field]:value}}));
- const credentials=items.map(item=>({...item,username:rows[item.key]?.username||'',password:rows[item.key]?.password||''}));
+ const credentials=items.map(item=>({...item,username:rows[item.key]?.username?.trim()||'',password:rows[item.key]?.password||''})).filter(row=>row.username||row.password);
  return <section className="fulfilment-panel"><header><span><Icon name="settings" size={20}/></span><div><p>IT FULFILMENT</p><h2>{ticket.state==='Completed'?'Request completed and ticket closed':final?(emailSent?'HO processing':'Processing'):'Prepare processing email'}</h2></div></header>
  {!final&&ticket.state!=='Completed'&&<p className="fulfilment-note">CITO approval is recorded. IT may prepare the draft; sending and fulfilment become available after final approval.</p>}
  {requester&&ticket.state!=='Completed'&&<p className="fulfilment-note">{final?'Your request is approved. IT is processing the requested systems. You will be notified here when completed.':'Your request is awaiting final approval.'}</p>}
@@ -37,8 +38,26 @@ export default function RequestFulfilment({ticket,profile,onAction,delivery,temp
   {drafts.map(draft=><EmailDraftCard key={draft.id} draft={draft} requesterEmail={ticket.requesterProfile?.email} canSend={final&&!emailSent} onSent={(row,email)=>onAction('Email sent',{draftId:row.id,email})}/>)}
  </>}
  {emailSent&&<p className="fulfilment-note">Processing email marked sent by {ticket.fulfilment.emailSentBy} / {stamp(emailSent)}</p>}
- {it&&emailReady&&ticket.state!=='Completed'&&<form onSubmit={event=>{event.preventDefault();if(onAction('Fulfilled',{credentials}))setRows({});}}><h3>Provide system IDs / credentials</h3><p className="fulfilment-help">{isNewUser(ticket)?`The ${ticket.custodian?.role||'scoped manager or department head'}${ticket.custodian?.name?', '+ticket.custodian.name+',':''} receives these IDs for custody and can view them for 24 hours.`:'The requester can view credentials for 24 hours after completion.'} Credentials are excluded from the ticket audit and submitted form.</p>{items.map(item=><fieldset key={item.key}><legend>{item.system} / {item.person}</legend><div className="fulfilment-email-addresses"><label>ID / email (required)<input required autoComplete="off" value={rows[item.key]?.username||''} onChange={e=>update(item.key,'username',e.target.value)}/></label><label>Temporary password (required)<input required type="password" autoComplete="new-password" value={rows[item.key]?.password||''} onChange={e=>update(item.key,'password',e.target.value)}/></label></div></fieldset>)}<button className="button button-primary" type="submit">{isNewUser(ticket)?'Hand IDs to custodian and close ticket':'Provide IDs and close ticket'}</button></form>}
- {isNewUser(ticket)&&ticket.state==='Completed'&&<p className="fulfilment-note">IDs handed to {ticket.fulfilment?.custodyRecipient?.name||ticket.custodian?.name||'the scoped manager or department head'} for custody.</p>}
+ {it&&emailReady&&ticket.state!=='Completed'&&<form onSubmit={async event=>{
+  event.preventDefault();
+  if(closing||!remarks.trim()||credentials.some(row=>!row.username||!row.password))return;
+  setClosing(true);
+  try{if(await onAction('Fulfilled',{credentials,remarks:remarks.trim()})){setRows({});setRemarks('');}}
+  finally{setClosing(false);}
+ }}>
+  <h3>Complete and close ticket</h3>
+  <label>Completion remarks (required)<textarea required rows={3} maxLength={2000} value={remarks} onChange={event=>setRemarks(event.target.value)}/></label>
+  {items.length>0&&<>
+   <h3>System credentials (optional)</h3>
+   <p className="fulfilment-help">If you provide credentials, enter both the ID and temporary password. {isNewUser(ticket)?'The designated custodian can view them for 24 hours.':'The requester can view them for 24 hours.'}</p>
+   {items.map(item=><fieldset key={item.key}><legend>{item.system} / {item.person}</legend><div className="fulfilment-email-addresses">
+    <label>ID / email<input required={Boolean(rows[item.key]?.password)} maxLength={150} autoComplete="off" value={rows[item.key]?.username||''} onChange={event=>update(item.key,'username',event.target.value)}/></label>
+    <label>Temporary password<input required={Boolean(rows[item.key]?.username?.trim())} maxLength={256} type="password" autoComplete="new-password" value={rows[item.key]?.password||''} onChange={event=>update(item.key,'password',event.target.value)}/></label>
+   </div></fieldset>)}
+  </>}
+  <button className="button button-primary" type="submit" disabled={closing||!remarks.trim()}>{closing?'Closing…':'Complete and close ticket'}</button>
+ </form>}
+ {ticket.state==='Completed'&&ticket.fulfilment?.Notes&&<p className="fulfilment-note"><strong>Completion remarks</strong><br/>{ticket.fulfilment.Notes}</p>}
  {owner&&ticket.state==='Completed'&&<div className="credential-delivery">{credentialVisible(delivery,ticket,profile,now)?<><p className="fulfilment-note">Credentials are available until {stamp(delivery.expiresAt)}. Change temporary passwords when you sign in.</p><button className="button button-subtle" type="button" onClick={()=>setReveal(value=>!value)}>{reveal?'Hide credentials':'Show my credentials'}</button>{reveal&&delivery.rows.map(row=><div className="credential-row" key={row.key}><strong>{row.system} / {row.person}</strong><dl><dt>ID / email</dt><dd>{row.username}</dd><dt>Temporary password</dt><dd>{row.password}</dd></dl></div>)}</>:<p className="fulfilment-note">This request is completed. Credential viewing has expired or is unavailable in this session. Contact IT for assistance.</p>}</div>}
  </section>;
 }

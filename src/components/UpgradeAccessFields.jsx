@@ -1,6 +1,6 @@
 import EmployeeDetails from './EmployeeDetails.jsx';
 import React from 'react';
-import { requestRoles, requestSystems, supportsAdditionalFunction } from './requestCatalog.js';
+import { requestRoles, requestSystems, supportsAdditionalFunction, libraryLabel } from './requestCatalog.js';
 import { supportsSimilarId } from './similarIdSystems.js';
 import { availableUpgradeRoles } from './upgradePermissions.js';
 
@@ -50,6 +50,7 @@ export default function UpgradeAccessFields({value,onChange,profile,readOnly=fal
           </div>
           <small className="upgrade-existing-access">Current access: {current.label}{!canChange?' - No role change available':''}</small>
           {checked&&supportsAdditionalFunction(system)&&<div className="upgrade-system-details"><label>Additional function for {system} (optional)<input aria-label={`Additional function for ${system}`} value={value.additionalFunctions?.[system]||''} readOnly={readOnly} onChange={event=>updateDetail('additionalFunctions',event.target.value)} placeholder="Enter additional function"/></label></div>}
+          {checked&&libraryLabel(system)&&<div className="upgrade-system-details"><label>{libraryLabel(system)} (required)<input required maxLength={500} value={value.libraries?.[system]||''} readOnly={readOnly} onChange={event=>updateDetail('libraries',event.target.value)}/></label></div>}
           {checked&&supportsSimilarId(system)&&<div className="upgrade-system-details"><label>Similar ID for {system} (required)<input required aria-label={`Similar ID for ${system}`} value={value.similarIds?.[system]||''} readOnly={readOnly} onChange={event=>updateDetail('similarIds',event.target.value)} placeholder={`Enter a similar ID for ${system}`}/></label></div>}
         </div>;
       })}{!systems.length&&<p className="upgrade-no-results">No permitted systems match this view. Create a new ID request for access to another system.</p>}</section>

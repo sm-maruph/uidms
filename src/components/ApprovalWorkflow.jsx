@@ -44,7 +44,7 @@ export default function ApprovalWorkflow({ ticket, flow, users }) {
     </li>)}</ol>
     {ticket.state==='Query'&&<div className="aw-query-note"><Icon name="mail" size={16}/><p>Approval is paused while <strong>{ticket.queryHistory?.at(-1)?.targetNames?.join(', ')||'the requested employees'}</strong> respond. It will return to <strong>{ticket.queryReturnRole||'the reviewer'}</strong>.</p></div>}
     {approved&&!closed&&<div className="aw-query-note"><Icon name="settings" size={16}/><p>Your request is approved. <strong>Processing.</strong> You will be notified here when completed.</p></div>}
-    {closed&&<div className="aw-query-note"><Icon name="check" size={16}/><p>{isNewUser(ticket)?`IDs have been handed to ${ticket.custodian?.name||'the scoped manager or department head'} for custody. The ticket is closed.`:'IDs have been provided. This request is completed and the ticket is closed.'}</p></div>}
+    {closed&&<div className="aw-query-note"><Icon name="check" size={16}/><p>This request is completed and the ticket is closed.</p></div>}
     {ticket.state==='Rejected'&&<div className="aw-query-note aw-rejected-note"><Icon name="close" size={16}/><p>This request was rejected. Later approval stages will not proceed.</p></div>}
   </section>;
 }

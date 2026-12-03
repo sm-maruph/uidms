@@ -11,8 +11,8 @@ export const requestRoles = {
   WBO:[],
   Eximbills:['Operator','Checker','Authorizer'],
   SWIFT_Jump:['Operator','Checker'],
-  'SWIFT ID':['Operator','Checker'],
-  'SWIFT Demerged ID (ex-BNGLXXXXX / BD0XXXXXX)':['Operator','Checker'],
+  'SWIFT ID':['Operator','Checker','Authorizer'],
+  'SWIFT Demerged ID (ex-BNGLXXXXX / BD0XXXXXX)':['Operator','Checker','Authorizer'],
   CITRIX_R:[],
   'ITMBD Test':['Inquiry','Entry','Supervisor','Assistant Manager','Manager'],
   'ICBS Test':['Inquiry','Entry','Supervisor','Assistant Manager','Manager'],
@@ -25,3 +25,4 @@ export const otherAccessSystems = ['AD ID','AMLOCK ID','Internet Access','E-Jour
 export const formResetSystems = ['ICBS','RVI Web Portal Access','Query','ITMBD','T4S','Cheque Clearing','BEFTN','HRIS','LOS','WBO','Eximbills','SWIFT_Jump','SWIFT ID','SWIFT Demerged ID (ex-BNGLXXXXX / BD0XXXXXX)','CITRIX_R',...otherAccessSystems,'ITMBD Test','ICBS Test'];
 
 export const supportsAdditionalFunction = system => ['ICBS','ITMBD','HRIS','T4S'].includes(system);
+export const libraryLabel=system=>system==='Query'?'Library path':['ICBS Test','ITMBD Test'].includes(system)?'Library name':'';

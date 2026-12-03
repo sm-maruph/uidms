@@ -1,4 +1,5 @@
 import {LoadingRows} from './WorkspaceLoading.jsx';
+import SystemCatalogSettings from './SystemCatalogSettings.jsx';
 import {isAdminRoleDesignation} from './designations.js';
 import GmailSetup from './GmailSetup.jsx';
 import RequestSlaSettings from './RequestSlaSettings.jsx';
@@ -26,6 +27,7 @@ export default function DatabaseAdministration({users,catalog,write,onRefresh,no
   {id:'users',label:'User accounts',icon:'users'},
   ...(canManageOrganization?[{id:'organization',label:'Branches, departments & designations',icon:'branch'}]:[]),
   {id:'mailing',label:'Mailing groups',icon:'mail'},
+  ...(canManageOrganization?[{id:'systems',label:'System',icon:'grid'}]:[]),
   ...(canManageOrganization?[{id:'sla',label:'SLA Settings',icon:'clock'}]:[]),
   ...(role==='Super Admin'?[{id:'gmail',label:'Gmail setup',icon:'settings'}]:[]),
  ];
@@ -83,6 +85,7 @@ export default function DatabaseAdministration({users,catalog,write,onRefresh,no
   {role==='Super Admin'&&<div id="admin-panel-gmail" role="tabpanel" aria-labelledby="admin-tab-gmail" className="admin-settings-section" hidden={activeSection!=='gmail'}>{opened.includes('gmail')&&<GmailSetup write={write}/>}</div>}
   {canManageOrganization&&<div id="admin-panel-organization" role="tabpanel" aria-labelledby="admin-tab-organization" className="admin-settings-section" hidden={activeSection!=='organization'}>{opened.includes('organization')&&<OrganizationManagement write={write} onRefresh={onRefresh} notify={notify}/>}</div>}
   {canManageOrganization&&<div id="admin-panel-sla" role="tabpanel" aria-labelledby="admin-tab-sla" className="admin-settings-section" hidden={activeSection!=='sla'}>{opened.includes('sla')&&<RequestSlaSettings types={catalog.requestTypes} write={write} onRefresh={onRefresh} onViewReport={onViewSlaReport}/>}</div>}
+  {canManageOrganization&&<div id="admin-panel-systems" role="tabpanel" aria-labelledby="admin-tab-systems" className="admin-settings-section" hidden={activeSection!=='systems'}>{opened.includes('systems')&&<SystemCatalogSettings catalog={catalog} write={write} onRefresh={onRefresh}/>}</div>}
   <div id="admin-panel-users" role="tabpanel" aria-labelledby="admin-tab-users" className="admin-settings-section" hidden={activeSection!=='users'}>
    <section className="admin-account-directory">
     <header><h3>Enrolled user accounts</h3><p>Employees appear here after signing in and completing enrollment.</p></header>

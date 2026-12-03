@@ -259,3 +259,21 @@
 .access-template-controls .report-system-export{margin:0;padding:0;border:0;background:transparent}
 .access-template-report .report-table td{white-space:pre-line;min-width:110px;vertical-align:top}
 .access-template-report .report-table td:first-child{min-width:0}
+.admin-system-catalog fieldset{border:0;padding:0;margin:0;min-width:0}
+.admin-system-catalog h3{margin:0 0 10px}
+.admin-system-row{display:flex;align-items:center;gap:7px;min-width:0}
+.admin-system-selection{align-items:end;flex-wrap:wrap;margin-bottom:10px}
+.admin-system-selection label{display:grid;gap:4px;flex:1 1 210px;max-width:360px;min-width:0;font-size:12px}
+.admin-system-row :is(input,select){box-sizing:border-box;min-width:0;width:100%;height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px}
+.admin-system-editors{display:grid;grid-template-columns:minmax(240px,2fr) minmax(330px,3fr);align-items:start;gap:10px}
+.admin-system-editor{min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft)}
+.admin-system-editor header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.admin-system-editor :is(h4,h5){margin:0}
+.admin-system-list{display:grid;gap:5px;max-height:clamp(165px,32vh,280px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:8px 10px}
+.admin-system-list p{margin:0;color:var(--muted);font-size:12px}
+.admin-system-list h5{padding:2px 0;color:var(--muted)}
+.admin-system-list .admin-system-row>:is(input,span){flex:1;min-width:0;overflow-wrap:anywhere}
+.admin-system-field-list .admin-system-row>select{flex:0 1 110px}
+.admin-system-list .button,.admin-system-editor header .button{min-height:30px;padding:4px 8px;flex-shrink:0;font-size:12px}
+.admin-system-actions{margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+@media(max-width:760px){.admin-system-editors{grid-template-columns:minmax(0,1fr)}}
